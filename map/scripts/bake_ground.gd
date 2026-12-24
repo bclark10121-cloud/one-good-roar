@@ -1,0 +1,228 @@
+extends SceneTree
+## Bakes everything the ground needs into data/world/ground.res: the ground net, walk strips, plazas, steps, walls,
+## fences, bridge decks, the mowing maps and the street map. Run it after tools/map/bake_world.py and streets.py:
+##   godot --headless --path . --import
+##   godot --headless --path . -s res://tools/map/bake_ground.gd
+## tests/world_look.gd and tests/cost_look.gd fail while this file is older than what it was made from.
+
+const World := preload("res://scripts/sim/world.gd")
+const WorldView := preload("res://scripts/view/world_view.gd")
+const TerrainMesh := preload("res://scripts/view/terrain_mesh.gd")
+const StairsMesh := preload("res://scripts/view/stairs_mesh.gd")
+const DATA := "res://data/world/"
+const SOURCES: Array[String] = ["res://data/streets.json", DATA + "world.json", DATA + "height.bin", DATA + "surface.bin", DATA + "edges.bin",
+	DATA + "ground_near.png", DATA + "walks.json", DATA + "stairs.json", DATA + "walls.json", DATA + "decks.json",
+	"res://scripts/view/terrain_mesh.gd", "res://scripts/view/stairs_mesh.gd", "res://tools/map/bake_ground.gd"]
+const LAWN_STEP := 2         ## meters a cell of the mowing map near the ride
+const LAWN_FAR := 4
+const STREET_STEP := 4.0
+const STREET_REACH := 16.0
+const HABITAT := Vector3(82.0, -4.0, 25.0)   ## its tall fence is drawn by the lion habitat
+
+var _world: World
+var _near: Image
+var _rows: Array[Dictionary] = []
+
+
+func _initialize() -> void:
+	var t: int = Time.get_ticks_msec()
+	_world = World.new()
+	if not _world.load_world():
+		print("BAKE world does not load: ", _world.error)
+		quit(1)
+		return
+	_near = (load(DATA + str(_world.info.ground_near.file)) as Texture2D).get_image()
+	var stairs: Array = _json(DATA + "stairs.json")
+	var net: TerrainMesh = TerrainMesh.new()
+	net.build(_world, _json(DATA + "walks.json"))
+	var done: Dictionary = {}
+	for key: Vector2i in net.chunks:
+		if done.has(net.chunks[key]) or net.chunks[key].i.is_empty():
+			continue
+		done[net.chunks[key]] = true
+		var kind: String = "far"
+		if net.plain.has(key):
+			var side: float = TerrainMesh.TILE * TerrainMesh.STEP
+			var box: Rect2 = Rect2(net.x0 + key.x * side, net.z0 + key.y * side, side, side)
+			kind = "near"
+			for s: Dictionary in stairs:
+				for k: int in 5:
+					if box.has_point(Vector2(s.a[0], s.a[1]).lerp(Vector2(s.b[0], s.b[1]), k * 0.25)):
+						kind = "near_cut"
+			_mesh("plain", net.arrays(key, true))
+			_mesh(kind, net.arrays(key))
+			# one box for both, so both measure their distance from the same point and always switch together
+			var one: AABB = (_rows[-1].mesh as ArrayMesh).get_aabb().merge((_rows[-2].mesh as ArrayMesh).get_aabb())
+			_rows[-1].box = one
+			_rows[-2].box = one
+		else:
+			_mesh(kind, net.arrays(key))
+	var steps: StairsMesh = StairsMesh.new()
+	steps.shade_at = _shade_at
+	steps.streets = (_json("res://data/streets.json") as Dictionary).streets
+	steps.build(_world, stairs, _json(DATA + "walls.json"), _json(DATA + "decks.json"), [HABITAT])
+	for kind: String in steps.kinds:
+		for key: Vector2i in steps.kinds[kind]:
+			_mesh(kind, steps.arrays(steps.kinds[kind][key]))
+	var near: Array = _world.info.ground_near.box
+	var far: Array = _world.info.ground_far.box
+	var far_box: Vector4 = Vector4(far[0], far[1], far[2], far[3])
+	var pack: Resource = Resource.new()
+	pack.set_meta("lawn_near", _mowing(Vector4(near[0], near[1], near[2], near[3]), LAWN_STEP))
+	pack.set_meta("lawn_far", _mowing(far_box, LAWN_FAR))
+	pack.set_meta("street", _streets(far_box))
+	pack.set_meta("meshes", _rows)
+	var from: Dictionary = {}
+	for path: String in SOURCES:
+		from[path] = WorldView.mark(path)
+	pack.set_meta("from", from)
+	var err: Error = ResourceSaver.save(pack, WorldView.PACK, ResourceSaver.FLAG_COMPRESS)
+	var sum: Dictionary = {}
+	for row: Dictionary in _rows:
+		sum[row.kind] = (sum.get(row.kind, Vector2i.ZERO) as Vector2i) + Vector2i(1, row.tris)
+	print("meshes and triangles by kind ", sum)
+	print("BAKE ground %s, %d KB, %.1f s" % ["ok" if err == OK else "FAILED " + error_string(err), FileAccess.get_file_as_bytes(WorldView.PACK).size() / 1024, (Time.get_ticks_msec() - t) / 1000.0])
+	quit(0 if err == OK else 1)
+
+
+func _mesh(kind: String, arrays: Array) -> void:
+	if (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).is_empty():
+		return
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_rows.append({"kind": kind, "mesh": mesh, "tris": (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3})
+
+
+func _json(path: String) -> Variant:
+	var got: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if got == null:
+		push_error("bake_ground: %s does not read" % path)
+		return []
+	return got
+
+
+## Finds each lawn (grass cut off by walks, streets and walls of buildings) and gives it a mowing direction.
+func _mowing(box: Vector4, step: int) -> Image:
+	var nx: int = int(box.z - box.x) / step
+	var nz: int = int(box.w - box.y) / step
+	var si: Dictionary = _world.info.surface
+	var snx: int = si.nx
+	var snz: int = si.nz
+	var ox: int = int(box.x - float(_world.info.box[0]))
+	var oz: int = int(box.y - float(_world.info.box[1]))
+	var raw: PackedByteArray = FileAccess.get_file_as_bytes(DATA + str(si.file)).decompress(snx * snz, FileAccess.COMPRESSION_DEFLATE)
+	var label: PackedInt32Array = PackedInt32Array()
+	label.resize(nx * nz)
+	var up: PackedInt32Array = PackedInt32Array([0])
+	for j: int in nz:
+		var from: int = mini(oz + j * step + step / 2, snz - 1) * snx + ox + step / 2
+		var at: int = j * nx
+		var left: int = 0
+		for i: int in nx:
+			if ox + i * step >= snx or raw[from + i * step] != 0:
+				left = 0
+				continue
+			var over: int = label[at + i - nx] if j > 0 else 0
+			if left == 0:
+				left = over
+				if left == 0:
+					left = up.size()
+					up.append(left)
+			elif over != 0 and over != left:
+				var a: int = left
+				while up[a] != a:
+					a = up[a]
+				var b: int = over
+				while up[b] != b:
+					b = up[b]
+				up[maxi(a, b)] = mini(a, b)
+			label[at + i] = left
+	var way: PackedByteArray = PackedByteArray()
+	way.resize(up.size())
+	for k: int in range(1, up.size()):
+		up[k] = up[up[k]]
+		way[k] = hash(Vector2i(up[k], step)) % 8
+	var out: PackedByteArray = PackedByteArray()
+	out.resize(nx * nz)
+	for k: int in nx * nz:
+		var l: int = label[k]
+		if l == 0:
+			# a cell on a walk: take the lawn beside it, for the slivers of grass inside the cell
+			if k >= nx and label[k - nx] != 0:
+				l = label[k - nx]
+			elif k + nx < nx * nz and label[k + nx] != 0:
+				l = label[k + nx]
+			elif k > 0 and label[k - 1] != 0:
+				l = label[k - 1]
+			elif k + 1 < nx * nz:
+				l = label[k + 1]
+		out[k] = way[l]
+	return Image.create_from_data(nx, nz, false, Image.FORMAT_R8, out)
+
+
+## Meters to the left or right of the nearest big street, its half width when it is a main one, and whether it has a painted middle.
+func _streets(box: Vector4) -> Image:
+	var nx: int = int((box.z - box.x) / STREET_STEP)
+	var nz: int = int((box.w - box.y) / STREET_STEP)
+	var out: PackedByteArray = PackedByteArray()
+	out.resize(nx * nz * 3)
+	var under: Array[Rect2] = []         # no yellow on the road below a bridge
+	var along_bridge: Array[Transform2D] = []
+	for d: Dictionary in _json(DATA + "decks.json"):
+		if d.has("road"):
+			var a: Vector2 = Vector2(d.line[0][0], d.line[0][1])
+			var b: Vector2 = Vector2(d.line[-1][0], d.line[-1][1])
+			along_bridge.append(Transform2D((b - a).angle(), a).affine_inverse())
+			under.append(Rect2(5.0, -float(d.width) * 0.5 - 4.0, a.distance_to(b) - 10.0, float(d.width) + 8.0))
+	var best: PackedFloat32Array = PackedFloat32Array()
+	best.resize(nx * nz)
+	best.fill(STREET_REACH)
+	for street: Dictionary in (_json("res://data/streets.json") as Dictionary).streets:
+		var main: bool = street.kind == "main"
+		var line: Array = street.line
+		for i: int in line.size() - 1:
+			var a: Vector2 = Vector2(line[i][0], line[i][1])
+			var b: Vector2 = Vector2(line[i + 1][0], line[i + 1][1])
+			var size: float = a.distance_to(b)
+			if size < 0.05:
+				continue
+			var dir: Vector2 = (b - a) / size
+			# offsets keep one sign on a street however its line was drawn
+			var side: Vector2 = Vector2(dir.y, -dir.x)
+			if side.x < 0.0 or (side.x == 0.0 and side.y < 0.0):
+				side = -side
+			var r: Rect2 = Rect2(a, Vector2.ZERO).expand(b).grow(STREET_REACH)
+			for j: int in range(maxi(0, floori((r.position.y - box.y) / STREET_STEP)), mini(nz - 1, floori((r.end.y - box.y) / STREET_STEP)) + 1):
+				for k: int in range(maxi(0, floori((r.position.x - box.x) / STREET_STEP)), mini(nx - 1, floori((r.end.x - box.x) / STREET_STEP)) + 1):
+					var p: Vector2 = Vector2(box.x + (k + 0.5) * STREET_STEP, box.y + (j + 0.5) * STREET_STEP) - a
+					var along: float = p.dot(dir)
+					if along < -4.0 or along > size + 4.0:
+						continue
+					var off: float = p.dot(side)
+					var far: float = absf(off) + maxf(0.0, maxf(-along, along - size)) + (0.0 if main else 3.0)
+					var at: int = j * nx + k
+					if far < best[at]:
+						best[at] = far
+						out[at * 3] = clampi(roundi(off / 32.0 * 255.0) + 128, 0, 255)
+						out[at * 3 + 1] = roundi(float(street.width) * 0.5 / 16.0 * 255.0)
+						out[at * 3 + 2] = 255 if main else 85 if street.kind == "oneway" else 170
+	for i: int in under.size():
+		var spot: Vector2 = along_bridge[i].affine_inverse() * under[i].get_center()
+		var mj: int = int((spot.y - box.y) / STREET_STEP)
+		var mk: int = int((spot.x - box.x) / STREET_STEP)
+		for j: int in range(mj - 20, mj + 21):
+			for k: int in range(mk - 20, mk + 21):
+				if under[i].has_point(along_bridge[i] * Vector2(box.x + (k + 0.5) * STREET_STEP, box.y + (j + 0.5) * STREET_STEP)):
+					out[(j * nx + k) * 3 + 1] = 0
+					out[(j * nx + k) * 3 + 2] = 0
+	return Image.create_from_data(nx, nz, false, Image.FORMAT_RGB8, out)
+
+
+## Steps and walls inside a building's shadow take its tone.
+func _shade_at(p: Vector2) -> Color:
+	var box: Array = _world.info.ground_near.box
+	var u: int = int((p.x - float(box[0])) / (float(box[2]) - float(box[0])) * _near.get_width())
+	var v: int = int((p.y - float(box[1])) / (float(box[3]) - float(box[1])) * _near.get_height())
+	if u < 0 or v < 0 or u >= _near.get_width() or v >= _near.get_height():
+		return Color.WHITE
+	return WorldView.COLORS.shade if _near.get_pixel(u, v).b > 0.5 else Color.WHITE

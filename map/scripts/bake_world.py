@@ -1,0 +1,569 @@
+"""Bakes the ride world into data/world/ and data/places.json.
+
+    python tools/map/bake_world.py <folder with campus.json, osm_raw.json, dem.tif>
+
+Map data (c) OpenStreetMap contributors, ODbL 1.0. Heights: USGS 3DEP, public domain.
+Out: world meters, x east, z south (z = -north). The file layout is in the 0.1.0 common brief,
+plus `edges`, `brick`, `water` and `lift` in world.json, `road` in decks.json and walks.json.
+The same input always gives the same files."""
+import hashlib, json, math, random, re, sys, zlib
+from pathlib import Path
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy import ndimage as ndi
+from geo import (area, cross, inside, length, line_near, rect_area, resample, seg_near, simplify, simplify_ring, trace, yaw_of, Mask, shrink, signed)
+
+HERE = Path(__file__).resolve().parent
+GAME = HERE.parent.parent
+OUT = GAME / "data" / "world"
+LA0, LO0 = 34.8074, -87.67922
+KY = 110940.0
+KX = 111320 * math.cos(math.radians(LA0))
+BOX = (-984.0, -620.0, 840.0, 1208.0)          # x0, z0, x1, z1: what the height file covers
+HSTEP = 2.0
+HSCALE = 0.001
+WIDTH = dict(footway=2.6, steps=2.6, service=4.5, residential=7.0, unclassified=7.0, tertiary=8.5,
+             tertiary_link=6.0, secondary=10.0, trunk=13.0, trunk_link=6.0)
+MIN_WALK = 2.0                                 # walks and stairs mapped narrower than this look thin from the saddle
+BRICK = [(47.0, 27.0, 17.0), (0.0, 0.0, 9.0)]  # x, z, radius of the plaza paving
+WATER = [(47.0, 27.0, 7.0), (0.0, 0.0, 2.5)]   # fountain basins
+BOUND_PUSH = 12.0
+WALL_GAP = 1.5
+LIFT = 0.06                                    # walks and brick sit this far above the lawn
+FLOOR, FLOOR_ADD = 3.7, 1.2
+NEAR_RANGE, FAR_RANGE = 4.0, 12.0
+HABITAT = "George H. Carroll Lion Habitat"
+PINE = 83096834                                # the Pine Street bridge and its two walks are one deck
+PINE_WALKS = (1494842370, 1494842376)
+FOOTBRIDGE = {443809761: "Guillot footbridge", 443853773: "Harrison footbridge", 444428091: "Stevens footbridge"}
+SHELTERS = {"David B. Carroll Observatory", "Steven Carroll Observatory"}   # roofs over the walk at the lion yard. Rides pass under
+ONE_WAY = 5.5                                  # one side of a divided street (Irvine Avenue, Court Street)
+ISLAND = 1.5                                   # radius of grass round a mapped tree in a parking lot
+WALK_CLEAR = 0.75                              # nothing solid this near the middle of a walk, except at doors
+LEVEL_DECKS = {444428091}                      # runs level into an upper floor of the garage, over Circular Road
+PARKING_DECKS = {"Parking Garage", "Tombigbee Cashless Parking Deck"}
+DROP_BUILDINGS = {"Popes Tavern"}              # a lot outline drawn round the real museum building
+
+
+def world(p):
+    return (round((p["lon"] - LO0) * KX, 2), round(-(p["lat"] - LA0) * KY, 2))
+
+
+def way_width(t):
+    w = WIDTH[t["highway"]]
+    try:
+        m = float(t.get("width", ""))
+    except ValueError:
+        return min(w, ONE_WAY) if t.get("oneway") == "yes" else w
+    return max(m, MIN_WALK) if t["highway"] in ("footway", "steps") else m
+
+
+def in_box(line):
+    return any(BOX[0] - 20 < x < BOX[2] + 20 and BOX[1] - 20 < z < BOX[3] + 20 for x, z in line)
+
+
+class Bake:
+    def __init__(self, src):
+        self.src = Path(src)
+        self.campus = json.load(open(self.src / "campus.json", encoding="utf8"))
+        raw = json.load(open(self.src / "osm_raw.json", encoding="utf8"))["elements"]
+        self.ways = [dict(id=e["id"], t=e.get("tags", {}), line=[world(p) for p in e["geometry"]]) for e in raw if e["type"] == "way" and "geometry" in e]
+        self.rng = random.Random(1830)
+        self.notes = []
+        self.read_height()
+        self.read_buildings()
+        self.read_paths()
+        self.make_bounds()
+        self.make_decks()
+        self.make_stairs()
+        self.carve()
+        self.set_deck_ends()
+        self.make_walls()
+
+    # ----- height -----
+    def read_height(self):
+        Image.MAX_IMAGE_PIXELS = None
+        dem = np.array(Image.open(self.src / "dem.tif")).astype(np.float64)
+        ny, nx = dem.shape
+        north, west = (34.8130 - LA0) * KY, (-87.690 - LO0) * KX
+        dz, dx = .0165 * KY / ny, .020 * KX / nx
+        dem = ndi.gaussian_filter(dem, (1.3 / dz, 1.3 / dx), mode="nearest")
+        self.nx, self.nz = int((BOX[2] - BOX[0]) / HSTEP) + 1, int((BOX[3] - BOX[1]) / HSTEP) + 1
+        self.X, self.Z = np.meshgrid(BOX[0] + np.arange(self.nx) * HSTEP, BOX[1] + np.arange(self.nz) * HSTEP)
+        self.H = ndi.map_coordinates(dem, [(north + self.Z) / dz - 0.5, (self.X - west) / dx - 0.5], order=1, mode="nearest")
+        self.h0 = float(math.floor(self.H.min()) - 1)
+        self.H -= self.h0
+
+    def y(self, p):
+        fx = min(max((p[0] - BOX[0]) / HSTEP, 0), self.nx - 1.001)
+        fz = min(max((p[1] - BOX[1]) / HSTEP, 0), self.nz - 1.001)
+        i, j = int(fx), int(fz)
+        u, v, H = fx - i, fz - j, self.H
+        return float((H[j, i] * (1 - u) + H[j, i + 1] * u) * (1 - v) + (H[j + 1, i] * (1 - u) + H[j + 1, i + 1] * u) * v)
+
+    # ----- buildings -----
+    def read_buildings(self):
+        table = json.load(open(HERE / "heights.json", encoding="utf8"))["halls"]
+        self.buildings, used = [], {}
+        for i, b in enumerate(self.campus["buildings"]):
+            s = [(p[0], -p[1]) for p in b["shape"]]
+            if s[0] == s[-1]:
+                s = s[:-1]
+            s = [p for k, p in enumerate(s) if p != s[k - 1]]
+            if len(s) < 3 or b["type"] in ("roof", "construction") or b["name"] in DROP_BUILDINGS:
+                continue
+            if not all(BOX[0] < x < BOX[2] and BOX[1] < z < BOX[3] for x, z in s):
+                continue
+            if area(s) > 0:                    # in x, z a counterclockwise shape seen from above has a minus area
+                s.reverse()
+            size, nm, ty = abs(area(s)), b["name"], b["type"]
+            cx, cz = sum(p[0] for p in s) / len(s), sum(p[1] for p in s) / len(s)
+            downtown = 60 < cx < 620 and 380 < cz < 1130
+            if nm in SHELTERS:
+                tone, kind = "campus", "shelter"
+            elif ty in ("university", "dormitory", "school") or nm == "Memorial Amphitheater":
+                tone, kind = "campus", "hall"
+            elif nm in PARKING_DECKS:
+                tone, kind = "garage", "garage"
+            elif ty == "church" or "Church" in nm:
+                tone, kind = "town", "church"
+            elif ty == "garage" or size < 45:
+                tone, kind = "garage", "shed"
+            elif ty == "house" or (size < 420 and not downtown and ty == "yes"):
+                tone, kind = "house", "house"
+            else:
+                tone, kind = "town", "shop"
+            row = table.get(nm, {})
+            mapped = [int(v) for v in re.findall(r"\d+", b["levels"])]
+            if mapped and not row.get("over"):
+                levels = min(mapped) if nm == "Wesleyan Hall" and size < 300 else max(mapped)
+            else:
+                levels = row.get("levels") or dict(house=2, shed=1, church=3).get(kind, 2)
+            full = size / max(1.0, rect_area(s))
+            if "roof" in row:
+                roof = row["roof"]
+            elif kind in ("church", "shed"):
+                roof = "gable"
+            elif kind == "house" and full > 0.45:
+                roof = "gable" if full > 0.7 and i % 3 == 0 else "hip"
+            else:
+                roof = "flat"
+            slug = re.sub(r"[^a-z0-9]+", "_", nm.lower().replace("'", "")).strip("_") or f"b{i:04d}"
+            used[slug] = used.get(slug, 0) + 1
+            if used[slug] > 1:
+                slug += f"_{used[slug]}"
+            self.buildings.append(dict(id=slug, name=nm, kind=kind, tone=tone, levels=levels, height=round(levels * row.get("floor", FLOOR) + FLOOR_ADD, 1),
+                                       base=0.0, roof=roof, shape=[[round(x, 1), round(z, 1)] for x, z in s]))
+        self.b_box = np.array([[min(q[0] for q in b["shape"]), min(q[1] for q in b["shape"]), max(q[0] for q in b["shape"]), max(q[1] for q in b["shape"])] for b in self.buildings])
+
+    def in_building(self, p, pad=0.0):
+        """The solid building at p, or within pad of it."""
+        k = self.b_box
+        for i in np.nonzero((k[:, 0] - pad < p[0]) & (k[:, 2] + pad > p[0]) & (k[:, 1] - pad < p[1]) & (k[:, 3] + pad > p[1]))[0]:
+            s = self.buildings[i]["shape"]
+            if self.buildings[i]["kind"] == "shelter":
+                continue
+            if inside(p, s) or (pad and line_near(p, s + s[:1])[0] < pad):
+                return self.buildings[i]
+        return None
+
+    # ----- paths -----
+    def read_paths(self):
+        self.habitat = next(w["line"][:-1] for w in self.ways if w["t"].get("name") == HABITAT and w["t"].get("barrier") == "fence")
+        st = self.campus["stadium"]
+        self.stadium = [[(x, -z) for x, z in st[k]] for k in ("field", "stands_east_pressbox", "stands_west", "student_section_south")]
+        self.paths, self.cut_walks = [], []
+        for w in self.ways:
+            t = w["t"]
+            if t.get("highway") not in WIDTH or not in_box(w["line"]) or t.get("bridge") == "yes" or t.get("layer") == "-1":
+                continue
+            kind = dict(steps="steps", footway="walk").get(t["highway"], "road")
+            row = dict(id=w["id"], kind=kind, type=t["highway"], name=t.get("name", ""), w=way_width(t), side=t.get("footway", ""))
+            for part in self.clip(w["line"], kind, w["id"]):
+                self.paths.append(dict(row, line=part))
+        self.parking = [w["line"] for w in self.ways if w["t"].get("amenity") == "parking" and "building" not in w["t"] and in_box(w["line"]) and len(w["line"]) > 3]
+
+    def clip(self, line, kind, wid):
+        """Cuts away what runs through a building, the lion yard or the new stadium."""
+        if kind == "steps":
+            return [line]
+        pts, bad = resample(line, 0.5), []
+        for p in pts:
+            b = self.in_building(p)
+            bad.append((b["name"] or b["id"]) if b else "lion yard" if inside(p, self.habitat) else "stadium" if any(inside(p, s) for s in self.stadium) else "")
+        if kind == "walk":
+            pts, moved = self.ease_out(pts, bad)
+            if not any(bad) and not moved:
+                return [line]
+        elif not any(bad):
+            return [line]
+        if kind == "walk" and any(bad):
+            first = next(i for i, b in enumerate(bad) if b)
+            self.cut_walks.append((wid, sorted({b for b in bad if b}), [round(v, 1) for v in pts[first]], f"{sum(map(bool, bad)) * 0.5:.1f} m"))
+        out, cur = [], []
+        for p, b in zip(pts, bad):
+            if b:
+                out.append(cur)
+                cur = []
+            else:
+                cur.append(p)
+        out.append(cur)
+        return [simplify(c, 0.02) for c in out if len(c) > 1 and length(c) > 1.0]
+
+    def ease_out(self, pts, bad):
+        """Moves the middle of a walk off a wall it runs along. The last 1.5 m at each end stays, because that is a door."""
+        out, moved = list(pts), False
+        for i in range(3, len(pts) - 3):
+            if any(bad[i - 3:i + 4]) or not (b := self.in_building(pts[i], WALK_CLEAR)):
+                continue
+            d, q = line_near(pts[i], b["shape"] + b["shape"][:1])
+            if d > 0.01:
+                k = WALK_CLEAR / d
+                p = (q[0] + (pts[i][0] - q[0]) * k, q[1] + (pts[i][1] - q[1]) * k)
+                if not self.in_building(p, WALK_CLEAR - 0.05):
+                    out[i], moved = p, True
+        return out, moved
+
+    def rideable(self, line):
+        """The part of a walk a rider can stand on: the ends at a door or a wall come off."""
+        pts = resample(line, 0.25)
+        lines = [w["line"] for w in self.walls]
+
+        def shut(p):
+            return self.in_building(p, 0.4) or any(math.dist(p, c) < r + 0.4 for *c, r in WATER) or any(line_near(p, l)[0] < 0.4 for l in lines)
+        a, b = 0, len(pts)
+        while a < b and shut(pts[a]):
+            a += 1
+        while b > a and shut(pts[b - 1]):
+            b -= 1
+        if b - a < 3:
+            return None
+        return line if (a, b) == (0, len(pts)) else simplify(pts[a:b], 0.02)
+
+    # ----- ride bounds -----
+    def street(self, *names):
+        return [w["line"] for w in self.ways if w["t"].get("name") in names and "highway" in w["t"]]
+
+    def chain(self, name, a, b):
+        """Walks the named street from its point nearest a to its point nearest b."""
+        edges = {}
+        for l in self.street(name):
+            for p, q in zip(l, l[1:]):
+                edges.setdefault(p, set()).add(q)
+                edges.setdefault(q, set()).add(p)
+        s, e = (min(edges, key=lambda n: math.dist(n, k)) for k in (a, b))
+        best, todo = {s: (0.0, None)}, [s]
+        while todo:
+            n = min(todo, key=lambda k: best[k][0])
+            todo.remove(n)
+            for m in sorted(edges[n]):
+                c = best[n][0] + math.dist(n, m)
+                if m not in best or c < best[m][0]:
+                    best[m] = (c, n)
+                    todo.append(m)
+        out = [e]
+        while best[out[-1]][1]:
+            out.append(best[out[-1]][1])
+        return out[::-1]
+
+    def make_bounds(self):
+        """The four streets as a ring, grown 12 m. The ring runs on to (-349, -80) and up Pine Street to the far end of its bridge, so the bridge can be ridden both over and under."""
+        ring = (self.chain("Circular Road", (-349, -80.1), (80, -240.3)) + self.chain("North Wood Avenue", (80, -240.3), (233.3, 81))
+                + self.chain("East Irvine Avenue", (233.3, 81), (-119.5, 282.7)) + self.chain("North Pine Street", (-119.5, 282.7), (-343.2, -143.6)))
+        ring = [p for i, p in enumerate(ring) if i == 0 or p != ring[i - 1]]
+        px, box = 0.25, (-420.0, -320.0, 300.0, 360.0)
+        m = Mask(box, px)
+        m.poly(ring)
+        m.line(ring + ring[:1], 0.6)
+        for l in self.street("East Irvine Avenue"):    # both lanes of the divided part
+            if all(p[0] < 234 for p in l):
+                m.line(l, 0.6)
+        grown = ndi.binary_fill_holes(signed(m.arr(), px) > -BOUND_PUSH)
+        lab, _ = ndi.label(grown)
+        self.bounds = simplify_ring(trace(lab == lab[int(-box[1] / px), int(-box[0] / px)], box, px), 0.25)
+        if area(self.bounds) > 0:
+            self.bounds.reverse()
+        b = Mask(BOX, 1.0)
+        b.poly(self.bounds)
+        self.b_sd = signed(b.arr(), 1.0)
+
+    def in_bounds(self, p, pad=0.0):
+        i, j = int(p[0] - BOX[0]), int(p[1] - BOX[1])
+        return 0 <= i < self.b_sd.shape[1] and 0 <= j < self.b_sd.shape[0] and self.b_sd[j, i] > pad
+
+    # ----- decks -----
+    def make_decks(self):
+        by = {w["id"]: w for w in self.ways if w["t"].get("bridge") == "yes"}
+        a, b = by[PINE]["line"]
+        l = math.dist(a, b)
+        d = ((b[0] - a[0]) / l, (b[1] - a[1]) / l)
+        n = (-d[1], d[0])
+        off = [(q[0] - a[0]) * n[0] + (q[1] - a[1]) * n[1] for i in PINE_WALKS for q in by[i]["line"]]
+        lo, hi = min(off) - 1.2, max(off) + 1.2
+        mid = (lo + hi) / 2
+        line = [(q[0] + n[0] * mid, q[1] + n[1] * mid) for q in (a, b)]
+        self.decks = [dict(name="Pine Street bridge", width=round(hi - lo, 1), road=10.0, line=line)]
+        for i, nm in FOOTBRIDGE.items():
+            self.decks.append(dict(name=nm, width=max(way_width(by[i]["t"]), 2.6), line=by[i]["line"], level=i in LEVEL_DECKS))
+
+    def deck_ends(self, d):
+        ya, yb = self.y(d["line"][0]), self.y(d["line"][-1])
+        return (ya, ya) if d.get("level") else (ya, yb)
+
+    def set_deck_ends(self):
+        for d in self.decks:
+            L, at = length(d["line"]), 0.0
+            ya, yb = (y + LIFT for y in self.deck_ends(d))
+            d["y"] = [round(ya, 3)]
+            for p, q in zip(d["line"], d["line"][1:]):
+                at += math.dist(p, q)
+                d["y"].append(round(ya + (yb - ya) * at / L, 3))
+            r = resample(d["line"], 1.0)
+            low = max(ya + (yb - ya) * i / max(1, len(r) - 1) - self.y(p) for i, p in enumerate(r))
+            self.notes.append(f"deck {d['name']}: width {d['width']}, length {L:.1f}, y {ya:.2f} to {yb:.2f}, biggest drop under it {low:.2f} m")
+
+    # ----- stairs -----
+    def make_stairs(self):
+        self.stairs = []
+        for p in (p for p in self.paths if p["kind"] == "steps"):
+            l = simplify(p["line"], 0.35)
+            self.stairs += [dict(a=a, b=b, width=round(p["w"], 1)) for a, b in zip(l, l[1:]) if math.dist(a, b) > 0.4]
+
+    def carve(self):
+        """Stairs run straight in the ground too, so the wheels and the drawn steps agree. Ground never pokes through a deck."""
+        base = self.H.copy()
+        acc, wt, top = (np.zeros_like(base) for _ in range(3))
+        for s in self.stairs:
+            a, b = s["a"], s["b"]
+            ya, yb = self.y(a), self.y(b)
+            i0, i1 = int((min(a[0], b[0]) - 5 - BOX[0]) / HSTEP), int((max(a[0], b[0]) + 7 - BOX[0]) / HSTEP)
+            j0, j1 = int((min(a[1], b[1]) - 5 - BOX[1]) / HSTEP), int((max(a[1], b[1]) + 7 - BOX[1]) / HSTEP)
+            sl = (slice(max(j0, 0), max(j1, 0)), slice(max(i0, 0), max(i1, 0)))
+            X, Z = self.X[sl], self.Z[sl]
+            dx, dz = b[0] - a[0], b[1] - a[1]
+            t = np.clip(((X - a[0]) * dx + (Z - a[1]) * dz) / (dx * dx + dz * dz), 0, 1)
+            w = np.clip(1 - (np.hypot(X - a[0] - dx * t, Z - a[1] - dz * t) - s["width"] / 2 - 0.8) / 2.0, 0, 1)
+            acc[sl] += w * (ya + (yb - ya) * t)
+            wt[sl] += w
+            top[sl] = np.maximum(top[sl], w)
+        k = wt > 0
+        self.H[k] = base[k] * (1 - top[k]) + acc[k] / wt[k] * top[k]
+        for d in self.decks:
+            L, at = length(d["line"]), 0.0
+            ya, yb = self.deck_ends(d)
+            for a, b in zip(d["line"], d["line"][1:]):
+                l = math.dist(a, b)
+                dx, dz = (b[0] - a[0]) / l, (b[1] - a[1]) / l
+                s = (self.X - a[0]) * dx + (self.Z - a[1]) * dz
+                o = np.abs((self.X - a[0]) * dz - (self.Z - a[1]) * dx)
+                m = (s + at > 1.0) & (s + at < L - 1.0) & (s > -1) & (s < l + 1) & (o < d["width"] / 2 + 1.5)
+                lim = ya + (yb - ya) * (at + s) / L - 0.12
+                self.H[m] = np.minimum(self.H[m], lim[m])
+                at += l
+        self.H = np.round(self.H / HSCALE) * HSCALE
+        for s in self.stairs:
+            s["ya"], s["yb"] = round(self.y(s["a"]) + LIFT, 3), round(self.y(s["b"]) + LIFT, 3)
+            s["steps"] = max(3, round(abs(s["yb"] - s["ya"]) / 0.16))
+        for b in self.buildings:
+            b["base"] = round(min(self.y(p) for p in resample(b["shape"] + b["shape"][:1], 1.0)), 2)
+
+    # ----- walls -----
+    def make_walls(self):
+        self.walls, self.wall_cuts = [], 0
+        movers = [(p["line"], p["w"] / 2) for p in self.paths] + [(d["line"], d["width"] / 2) for d in self.decks]
+        for w in self.ways:
+            t, line = w["t"], w["line"]
+            kind = dict(retaining_wall="retaining", fence="fence", wall="wall").get(t.get("barrier"))
+            if not kind or not in_box(line):
+                continue
+            pts, whole = resample(line, 0.25), t.get("name") == HABITAT
+            keep = [True] * len(pts)
+            for path, half in ([] if whole else movers):
+                r = max(WALL_GAP, half + 0.4)
+                for a, b in zip(path, path[1:]):
+                    hits = [h for c, d in zip(line, line[1:]) if (h := cross(a, b, c, d))]
+                    for q in (a, b):           # a path that ends right at a wall means a way through
+                        if q in (path[0], path[-1]) and (n := line_near(q, line))[0] < 0.6:
+                            hits.append(n[1])
+                    for h in hits:
+                        for i, q in enumerate(pts):
+                            if math.dist(q, h) < r + 3 and seg_near(q, a, b)[0] < r:
+                                keep[i] = False
+                # a wall that runs along the middle of a walk goes too
+                xs, zs = [q[0] for q in path], [q[1] for q in path]
+                for i, q in enumerate(pts):
+                    if min(xs) - 1 < q[0] < max(xs) + 1 and min(zs) - 1 < q[1] < max(zs) + 1 and line_near(q, path)[0] < WALK_CLEAR:
+                        keep[i] = False
+            self.wall_cuts += not all(keep)
+            parts, cur = [], []
+            for q, k in zip(pts, keep):
+                if k:
+                    cur.append(q)
+                else:
+                    parts.append(cur)
+                    cur = []
+            parts.append(cur)
+            for c in parts:
+                if len(c) < 2 or length(c) < 0.6:
+                    continue
+                half = len(c) // 2
+                c = simplify(c[:half + 1], 0.03)[:-1] + simplify(c[half:], 0.03) if half else c
+                h = 3.0 if whole else 1.6 if kind == "fence" else 1.1
+                if kind == "retaining":
+                    drop = 0.0
+                    for a, b in zip(c, c[1:]):
+                        l = max(1e-6, math.dist(a, b))
+                        n = (-(b[1] - a[1]) / l * 1.5, (b[0] - a[0]) / l * 1.5)
+                        m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                        drop = max(drop, abs(self.y((m[0] + n[0], m[1] + n[1])) - self.y((m[0] - n[0], m[1] - n[1]))))
+                    h = min(3.0, max(0.4, drop + 0.15))
+                self.walls.append(dict(kind=kind, height=round(h, 2), line=[[round(x, 2), round(z, 2)] for x, z in c]))
+
+    # ----- masks -----
+    def layers(self, box, px, shadow=True):
+        """Walk and brick, road, building shadow, stairs or brick, building. Streets win over the walks that cross them."""
+        lot, lane, walk, sb, solid, shade = (Mask(box, px) for _ in range(6))
+        for p in self.parking:
+            lot.poly(p)
+        for t in self.campus["points"]:
+            if t["kind"] == "tree":
+                lot.disc(t["x"], -t["y"], ISLAND, 0)
+        for p in self.paths:
+            (lane if p["kind"] == "road" else walk).line(p["line"], p["w"], caps=p["kind"] != "steps")
+            if p["kind"] == "steps":
+                sb.line(p["line"], p["w"], caps=False)
+        for x, z, r in BRICK:
+            walk.disc(x, z, r)
+            sb.disc(x, z, r)
+        for b in self.buildings:
+            if b["kind"] != "shelter":
+                solid.poly(b["shape"])
+            if shadow:
+                n = min(8.0, b["height"] * 0.42) * math.sqrt(.5)
+                k = max(1, int(n / px / 1.5))
+                for i in range(k + 1):
+                    shade.poly([(x + n * i / k, z + n * i / k) for x, z in b["shape"]])
+        w, r = walk.arr(), lane.arr()
+        return w & ~r, r | (lot.arr() & ~w), shade.arr(), sb.arr() & ~r, solid.arr()
+
+    def ground_map(self, name, box, size, rng):
+        over = 3
+        px = (box[2] - box[0]) / size / over
+        maps = self.layers(box, px)[:4]
+        soft = (0.30 if px < 0.2 else 0.5) / px      # so edges do not wobble near the camera
+        chan = [np.clip(np.round((shrink(ndi.gaussian_filter(signed(m, px), soft), over) / rng * 0.5 + 0.5) * 255), 0, 255).astype(np.uint8) for m in maps]
+        Image.fromarray(np.dstack(chan)).save(OUT / name, optimize=True)
+
+    # ----- everything out -----
+    def write(self):
+        from props import make_places, make_props
+        OUT.mkdir(parents=True, exist_ok=True)
+
+        def js(name, data, folder=OUT):
+            (folder / name).write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), encoding="utf8", newline="\n")
+
+        def pack(name, a):
+            (OUT / name).write_bytes(zlib.compress(a.tobytes(), 9))
+
+        def r2(line):
+            return [[round(x, 2), round(z, 2)] for x, z in line]
+
+        pack("height.bin", np.round(self.H / HSCALE).astype("<u2"))
+        R, G, _, A, S = (m[2::4, 2::4] for m in self.layers(BOX, 0.25, shadow=False))   # the middle of each 1 m cell
+        CX, CZ = np.meshgrid(BOX[0] + 0.5 + np.arange(R.shape[1]), BOX[1] + 0.5 + np.arange(R.shape[0]))
+        k = np.zeros(R.shape, np.uint8)
+        k[R], k[G], k[A] = 1, 2, 4
+        for x, z, r in BRICK:
+            k[(np.hypot(CX - x, CZ - z) < r) & A] = 3
+        k[S] = 5
+        pond = Mask(BOX, 1.0)
+        for a in self.campus["areas"]:
+            if a["kind"] == "natural=water":
+                pond.poly([(p[0], -p[1]) for p in a["shape"]])
+        k[pond.arr()] = 6
+        for x, z, r in WATER:
+            k[np.hypot(CX - x, CZ - z) < r] = 6
+        pack("surface.bin", k)
+
+        xs, zs = [p[0] for p in self.bounds], [p[1] for p in self.bounds]
+        x0, z0 = float(round((min(xs) + max(xs)) / 2 - 320)), float(round((min(zs) + max(zs)) / 2 - 320))
+        near = (x0, z0, x0 + 640, z0 + 640)      # 0.3125 m a pixel
+        assert min(xs) > near[0] + 4 and max(xs) < near[2] - 4 and min(zs) > near[1] + 4 and max(zs) < near[3] - 4, (near, min(xs), max(xs), min(zs), max(zs))
+        far = (BOX[0], BOX[1], BOX[0] + 1828.0, BOX[1] + 1828.0)
+        self.ground_map("ground_near.png", near, 2048, NEAR_RANGE)
+        self.ground_map("ground_far.png", far, 2048, FAR_RANGE)
+        # exact edges for the ride maths: walk, road, stairs or brick. One byte each, 4 cm a step, 0.5 m cells
+        r, g, _, a, _ = self.layers(near, 0.125, shadow=False)
+        edge = np.stack([np.clip(np.round(shrink(signed(m, 0.125), 4) / 0.04 + 128), 0, 255).astype(np.uint8) for m in (r, g, a)])
+        pack("edges.bin", edge)
+
+        self.start = dict(x=40.8, z=50.2, yaw=3.037)   # on the walk that rolls down into the plaza, the whole big fountain in view
+        js("world.json", dict(
+            v=1, credit="Map data (c) OpenStreetMap contributors, ODbL 1.0. Heights: USGS 3DEP.", h0=self.h0, box=list(BOX),
+            height=dict(file="height.bin", nx=self.nx, nz=self.nz, step=HSTEP, scale=HSCALE),
+            surface=dict(file="surface.bin", nx=k.shape[1], nz=k.shape[0], step=1.0),
+            ground_near=dict(file="ground_near.png", box=list(near)), ground_far=dict(file="ground_far.png", box=list(far)),
+            bounds=r2(self.bounds), start=self.start,
+            edges=dict(file="edges.bin", box=list(near), nx=edge.shape[2], nz=edge.shape[1], step=0.5, unit=0.04, zero=128),
+            brick=[list(b) for b in BRICK], water=[list(w) for w in WATER], lift=LIFT))
+        js("buildings.json", self.buildings)
+        js("stairs.json", [dict(s, a=r2([s["a"]])[0], b=r2([s["b"]])[0]) for s in self.stairs])
+        js("walls.json", self.walls)
+        js("decks.json", [dict({k: v for k, v in d.items() if k != "level"}, line=r2(d["line"])) for d in self.decks])
+        walks = [(p, p["line"] if p["kind"] == "road" else self.rideable(p["line"])) for p in self.paths if any(self.in_bounds(q) for q in resample(p["line"], 4.0))]
+        js("walks.json", [dict(kind=p["kind"], name=p["name"], width=p["w"], line=r2(l)) for p, l in walks if l])
+        pr, pl = make_props(self), make_places(self)
+        js("props.json", pr)
+        js("places.json", pl, GAME / "data")
+
+        print(f"h0 {self.h0}  height {self.nx}x{self.nz}  y {self.H.min():.2f}..{self.H.max():.2f}  near {near}")
+        print(f"buildings {len(self.buildings)}  stairs {len(self.stairs)}  walls {len(self.walls)} ({self.wall_cuts} mapped lines opened)  decks {len(self.decks)}  "
+              f"bounds {len(self.bounds)} points {abs(area(self.bounds)) / 1e4:.1f} ha  places {len(pl)}")
+        print({n: len(v) for n, v in pr.items()})
+        for n in self.notes:
+            print("  " + n)
+        print("walks cut where they run through something, inside the bounds:")
+        for c in self.cut_walks:
+            if self.in_bounds(c[2]):
+                print("  way", *c)
+        for f in sorted(OUT.iterdir()):
+            if f.suffix in (".json", ".bin", ".png"):
+                print(f"  {f.name:18} {f.stat().st_size / 1024:8.0f} KB  {hashlib.md5(f.read_bytes()).hexdigest()[:8]}")
+
+    def check_reach(self):
+        """Fills the free ground from the start and lists walks the rider cannot get to."""
+        px, xs, zs = 0.25, [p[0] for p in self.bounds], [p[1] for p in self.bounds]
+        box = (min(xs) - 2, min(zs) - 2, max(xs) + 2, max(zs) + 2)
+        m, inb = Mask(box, px), Mask(box, px)
+        for b in self.buildings:
+            if b["kind"] != "shelter":
+                m.poly(b["shape"])
+        for x, z, r in WATER:
+            m.disc(x, z, r)
+        for w in self.walls:
+            m.line(w["line"], px)
+        inb.poly(self.bounds)
+        lab, _ = ndi.label((ndi.distance_transform_edt(~m.arr()) * px > 0.4) & inb.arr())
+
+        def at(p):
+            return int(lab[int((p[1] - box[1]) / px), int((p[0] - box[0]) / px)])
+        home, lost = at((self.start["x"], self.start["z"])), {}
+        assert home, "the start spot is not free"
+        for w in self.paths:
+            line = None if w["kind"] == "road" or not any(self.in_bounds(q) for q in resample(w["line"], 4.0)) else self.rideable(w["line"])
+            if line:
+                for p in resample(line, 1.0):
+                    if self.in_bounds(p, 1.0) and at(p) != home:
+                        lost.setdefault((w["id"], w["kind"]), []).append(p)
+        print("walk points the rider cannot reach:", sum(map(len, lost.values())))
+        for k, v in lost.items():
+            p = v[len(v) // 2]
+            b = self.in_building(p, 0.45)
+            d = min(line_near(p, w["line"])[0] for w in self.walls)
+            print("  ", *k, len(v), "m at", [round(c, 1) for c in p], "building " + (b["name"] or b["id"]) if b else "", f"wall {d:.2f} m" if d < 1 else "")
+
+
+if __name__ == "__main__":
+    bake = Bake(sys.argv[1] if len(sys.argv) > 1 else GAME.parent.parent / "ideas" / "n68" / "map")
+    bake.write()
+    bake.check_reach()

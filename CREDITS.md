@@ -21,6 +21,8 @@ Unofficial fan project, not tied to any school.
 
 The artist does not endorse this game.
 
+- Graduation: the slow tune of "Pomp and Circumstance March No. 1" by Edward Elgar, 1901. Public domain. Played by this game's own bells in code (`tools/make_graduation.py`). No recording and no modern arrangement was used.
+
 ## Font
 
 - Limelight by Sorkin Type Co. SIL Open Font License 1.1. The licence text is in `fonts/OFL-limelight.txt`.

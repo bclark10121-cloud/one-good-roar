@@ -1,10 +1,8 @@
 # One Good Roar: backlog
 
 ## Out now
+- 0.2.0 The grounds: better grass, sidewalks, street edges and trees, the real fronts of six more halls, a memorial court with a flagpole, benches you cannot ride through, the Computing and Mathematics Building as it looks today, full speed on every surface, a rocking chair and a ghost hunting car that stand somewhere new in every new game, and sideways play only
 - 0.1.0 The first ride: the campus core, the e-scooter and the start screen
-
-## Building now
-- 0.2 The grounds: better grass, sidewalks, street edges and trees, the real fronts of six more halls, a memorial court with a flagpole, and benches you cannot ride through
 
 ## Next, in order
 1. 0.3 Finds, the journal, the map and place names

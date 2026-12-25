@@ -15,6 +15,19 @@ FRONT_WIDE, FRONT_LONG, FRONT_MAPPED = 14.0, 40.0, 20.0
 HOME_GAP = 1.5                         # props stay this far from every building and shelter. The 0.5 m grid can eat 0.4 of it
 
 
+# the halls that got their real fronts in 0.2: door x, z and yaw. Trees come out after seeding, so no other tree moves
+DOORS = [(13.8, 43.8, 2.0554), (87.1, -56.9, -1.6828), (-12.35, 312.35, 2.037), (-356.65, 9.7, 0.449), (17.4, -81.4, -0.1244), (16.6, 139.25, 1.4701),
+         (-95.7, -119.5, 0.30)]   # the last one: the canopy corner, seen from the south
+FELLED = [(-83.2, -124.0), (-94.7, -112.2), (-88.6, -115.0), (-101.1, -118.2)]    # open lawn in the photos of the Computing and Mathematics Building
+DOOR_WIDE, DOOR_LONG = 11.0, 26.0
+LAMP_MOVES = [((-48.4, -50.2), (-50.7, -51.9))]      # it hid the soldier of the memorial court
+BENCH_MOVES = [((-88.3, -20.4), (-87.6, -20.1))]       # its end stood on the middle of some steps
+BENCHES_OUT = [(-37.0, -74.3)]                       # a wooden one among the dark benches that the amphitheater draws itself
+# what stops a ride, as circles in meters: [to the side, forward, radius]. The shapes are drawn by props_view.gd
+SOLID = dict(benches=[[x, 0.0, 0.28] for x in (-0.62, -0.31, 0.0, 0.31, 0.62)], lamps=[[0.0, 0.0, 0.2]],
+             racks=[[x, 0.0, 0.28] for x in (-0.87, -0.58, -0.29, 0.0, 0.29, 0.58, 0.87)], markers=[[x, 0.0, 0.1] for x in (-0.4, -0.2, 0.0, 0.2, 0.4)])
+
+
 def in_front(p, long):
     for x, z, dx, dz in FRONTS.values():
         u, v = p[0] - x, p[1] - z
@@ -26,7 +39,7 @@ def in_front(p, long):
 def make_props(b):
     import bake_world as bw
     box = bw.BOX
-    walk, road, _, sb, solid = b.layers(box, PX, shadow=False)
+    walk, road, _, sb, solid = b.layers(box, PX, shadow=False, old=True)
     m = Mask(box, PX)
     for w in b.walls:
         m.line(w["line"], 0.3)
@@ -45,7 +58,7 @@ def make_props(b):
     hard = solid | m.arr()
     homes = Mask(box, PX)
     for h in b.buildings:
-        homes.poly(h["shape"])
+        homes.poly(b.old_shape.get(h["id"], h["shape"]))
 
     def dist(mask):
         return ndi.distance_transform_edt(~mask).astype(np.float32) * PX
@@ -105,7 +118,7 @@ def make_props(b):
         while n < count and tries < 400000:
             tries += 1
             p = (rng.uniform(area[0] + 4, area[2] - 4), rng.uniform(area[1] + 4, area[3] - 4))
-            if b.in_bounds(p) != inner or at(far, p) < 2.6 or at(hard_d, p) < 3.2 or at(home_d, p) < 3.2 or in_front(p, FRONT_LONG) or not free(p, 5.0) or rng.random() > want(p, inner):
+            if b.in_core(p) != inner or at(far, p) < 2.6 or at(hard_d, p) < 3.2 or at(home_d, p) < 3.2 or in_front(p, FRONT_LONG) or not free(p, 5.0) or rng.random() > want(p, inner):
                 continue
             magnolia = 0.6 if math.dist(p, (-35, 158)) < 45 else 0.12      # magnolias frame Rogers Hall
             kind = 1 if rng.random() < magnolia else 2 if rng.random() < 0.18 else 0
@@ -134,8 +147,10 @@ def make_props(b):
     markers = [s for s in spots(("marker", "yes", "mark", "information", "district"), 0.7) if s[3]]
 
     lamps = []
-    for w in sorted(walks, key=lambda w: -length(w["line"])):
-        if w["side"] == "crossing" or length(w["line"]) < 30 or not b.in_bounds(w["line"][len(w["line"]) // 2]):
+    by_length = sorted(walks, key=lambda w: -length(w["line"]))
+    # the core first and in the same order as ever, then the walks by the halls outside it
+    for w, held in [(w, b.in_core) for w in by_length if not w.get("new")] + [(w, b.in_bounds) for w in by_length]:
+        if w["side"] == "crossing" or length(w["line"]) < 30 or not held(w["line"][len(w["line"]) // 2]):
             continue
         r, side = resample(w["line"], 14.0), 1
         for a, c in list(zip(r, r[1:]))[::2]:
@@ -146,25 +161,56 @@ def make_props(b):
                 n = (-(c[1] - a[1]) / l * sgn, (c[0] - a[0]) / l * sgn)
                 p = (a[0] + n[0] * (w["w"] / 2 + 0.7), a[1] + n[1] * (w["w"] / 2 + 0.7))
                 clear = all(math.dist(p, q[:2]) > 18 for q in lamps) and all(math.dist(p, q[:2]) > 2 for q in trees) and all(math.dist(p, q[:2]) > 1.5 for q in benches + racks + markers)
-                if clear and at(far, p) >= 0.4 and at(home_d, p) >= HOME_GAP and b.in_bounds(p):
+                if clear and at(far, p) >= 0.4 and at(home_d, p) >= HOME_GAP and held(p):
                     lamps.append([round(p[0], 1), round(p[1], 1), yaw_of(-n[0], -n[1])])
                     side = -side
                     break
-    return dict(trees=trees, benches=benches, lamps=lamps, racks=racks, markers=markers)
+    for p in lamps:
+        for was, now in LAMP_MOVES:
+            if math.dist(p[:2], was) < 0.3:
+                assert at(far, now) >= 0.4 and at(home_d, now) >= HOME_GAP, now
+                p[:2] = now
+                b.notes.append(f"lamp moved from {was} to {now}")
+    kept = [t for t in trees if not any(0 < (t[0] - x) * math.sin(yaw) + (t[1] - z) * math.cos(yaw) < DOOR_LONG
+            and abs((t[0] - x) * math.cos(yaw) - (t[1] - z) * math.sin(yaw)) < DOOR_WIDE / 2 for x, z, yaw in DOORS)]
+    b.notes.append(f"trees taken out in front of the new halls: {len(trees) - len(kept)}")
+    # what 0.2 built on the old lawn: nothing may stand on it
+    walk2, road2, _, sb2, solid2 = b.layers(box, PX, shadow=False)
+    new = dist((walk2 | road2 | sb2 | solid2) & ~(walk | road | sb | solid))
+    was, kept = len(kept), [t for t in kept if at(new, t) >= 1.6 and not any(math.dist(t[:2], q) < 0.3 for q in FELLED)]
+    b.notes.append(f"trees taken out of the new walks and lawn: {was - len(kept)}")
+    for name, rows in (("benches", benches), ("lamps", lamps), ("racks", racks), ("markers", markers)):
+        for q in [q for q in rows if at(new, q) < 0.5]:
+            rows.remove(q)
+            b.notes.append(f"{name} taken off new paving at {q}")
+    # last, because the lamps are placed around every bench
+    for was, now in BENCH_MOVES:
+        p = min(benches, key=lambda q: math.dist(q[:2], was))
+        assert math.dist(p[:2], was) < 0.3 and at(far, now) >= 0.4 and at(home_d, now) >= HOME_GAP, now
+        p[:2] = now
+        b.notes.append(f"bench moved from {was} to {now}")
+    for q in BENCHES_OUT:
+        was = len(benches)
+        benches = [p for p in benches if math.dist(p[:2], q) > 0.3]
+        assert len(benches) == was - 1, q
+        b.notes.append(f"bench taken out at {q}")
+    trees = kept
+    return dict(trees=trees, benches=benches, lamps=lamps, racks=racks, markers=markers, solid=SOLID)
 
 
 def make_places(b):
     import bake_world as bw
     out, seen = [], set()
 
-    def add(name, x, z, r):
-        i = re.sub(r"[^a-z0-9]+", "_", name.lower().replace("'", "")).strip("_")
+    def add(name, x, z, r, i=None):
+        i = i or re.sub(r"[^a-z0-9]+", "_", name.lower().replace("'", "")).strip("_")
         if i not in seen:
             seen.add(i)
             out.append(dict(id=i, name=name, x=round(x, 1), z=round(z, 1), r=round(r)))
     # shorter or newer names, from research 01
     better = {"Guillot University Center (GUC)": "Guillot University Center", "Powers Hall (International Student Services)": "Powers Hall",
-              "The Commons": "Gunn University Commons", "Flowers Hall": "CB&S Bank Arena"}
+              "The Commons": "Wendell W. Gunn University Commons", "Flowers Hall": "CB&S Bank Arena"}
+    keep = {"The Commons": "gunn_university_commons"}      # saves hold these ids, so a new name never changes one
     add("Harrison Plaza", 47, 27, 20)
     add("Crocker Fountain", 0, 0, 12)
     add("Smith Bell Tower", 45.5, -128.5, 14)
@@ -172,7 +218,7 @@ def make_places(b):
     for h in b.buildings:
         if h["name"] and (h["tone"] == "campus" or h["kind"] == "church" or h["name"] in ("Parking Garage", "Pope's Tavern Museum")):
             xs, zs = [p[0] for p in h["shape"]], [p[1] for p in h["shape"]]
-            add(better.get(h["name"], h["name"]), (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2, math.hypot(max(xs) - min(xs), max(zs) - min(zs)) / 2 + 6)
+            add(better.get(h["name"], h["name"]), (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2, math.hypot(max(xs) - min(xs), max(zs) - min(zs)) / 2 + 6, keep.get(h["name"]))
     streets = {}
     for w in b.ways:
         t = w["t"]

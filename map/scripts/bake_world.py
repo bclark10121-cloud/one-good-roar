@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
+from exact import Field, pack as to_bytes
 from geo import (area, cross, inside, length, line_near, rect_area, resample, seg_near, simplify, simplify_ring, trace, yaw_of, Mask, shrink, signed)
 
 HERE = Path(__file__).resolve().parent
@@ -26,12 +27,34 @@ WIDTH = dict(footway=2.6, steps=2.6, service=4.5, residential=7.0, unclassified=
              tertiary_link=6.0, secondary=10.0, trunk=13.0, trunk_link=6.0)
 MIN_WALK = 2.0                                 # walks and stairs mapped narrower than this look thin from the saddle
 BRICK = [(47.0, 27.0, 17.0), (0.0, 0.0, 9.0)]  # x, z, radius of the plaza paving
+# the paving of the memorial court: a half ellipse round the stage. The same numbers as data/landmarks/memorial_court.json
+COURT = json.load(open(GAME / "data" / "landmarks" / "memorial_court.json", encoding="utf8"))
 WATER = [(47.0, 27.0, 7.0), (0.0, 0.0, 2.5)]   # fountain basins
 BOUND_PUSH = 12.0
+# the ride also reaches the halls just outside the ring of streets: Coby Hall and the Science Building
+LOBES = [[(-62, 262), (-62, 338), (-30, 347), (22, 347), (30, 326), (22, 262)], [(-296, -60), (-296, 62), (-352, 74), (-421, 44), (-421, 8), (-352, -60)]]
 WALL_GAP = 1.5
+SHADE_SLIDE = 0.34                             # a shadow slides this share of the height of a tree to the east and the south
 LIFT = 0.06                                    # walks and brick sit this far above the lawn
 FLOOR, FLOOR_ADD = 3.7, 1.2
-NEAR_RANGE, FAR_RANGE = 4.0, 12.0
+NEAR_RANGE, FAR_RANGE = 1.28, 12.0             # the same as map_range in shaders/ground.gdshader: 1 cm a step near, 9 cm far
+NEAR_SIDE = 704.0                              # meters a side of the near map
+EDGE_STEP, EDGE_UNIT = 0.5, 0.02
+# the Computing and Mathematics Building as rebuilt in 2025 (briefs/0.2.0/H5_MAP.md). Rides pass under its canopy and into the court
+NEW_SOLID = {"Computing and Mathematics Building": [
+    (-103.6, -149.3), (-92.4, -131.8), (-81.8, -138.6), (-86.3, -145.7), (-89.7, -143.5), (-97.2, -155.3), (-85.4, -162.9), (-73.4, -144.0), (-70.9, -145.6), (-63.9, -134.6),
+    (-60.8, -136.5), (-57.7, -137.5), (-52.1, -141.0), (-53.2, -142.7), (-47.2, -146.5), (-64.4, -173.7), (-60.3, -176.3), (-62.7, -180.0), (-67.2, -177.2), (-67.7, -178.0),
+    (-72.9, -174.8), (-75.4, -178.8), (-83.9, -173.4), (-80.5, -168.1), (-83.9, -165.9), (-84.7, -167.2), (-110.8, -150.6), (-108.1, -146.4)]}
+PAVED = [
+    [(-95.5, -136.9), (-100.1, -133.8), (-102.2, -130.3), (-101.9, -126.2), (-100.3, -122.5), (-98.0, -119.9), (-94.5, -118.8), (-90.4, -119.1), (-85.7, -120.6), (-80.4, -123.4),
+     (-74.9, -127.0), (-70.0, -131.3), (-65.4, -137.0), (-70.9, -145.6), (-73.4, -144.0), (-77.9, -151.1), (-86.3, -145.7), (-81.8, -138.6), (-92.3, -131.9)],
+    [(-97.2, -155.3), (-85.4, -162.9), (-77.9, -151.1), (-89.7, -143.5)]]
+NEW_WALKS = [   # width, line. The first goes round the patio from the Stevens Hall walk, the second ties it to the stairs
+    (4.2, [(-115.5, -148.9), (-109.6, -141.6), (-104.5, -138.2), (-104.2, -134.6), (-104.5, -130.9), (-104.3, -125.7), (-102.4, -121.2), (-99.3, -117.9), (-94.8, -116.4), (-89.9, -116.7),
+           (-84.8, -118.4), (-79.1, -121.3), (-73.5, -125.0), (-68.2, -129.6), (-65.8, -132.5)]),
+    (2.6, [(-68.2, -129.6), (-65.9, -124.2)])]
+TERRACE_WALL = [[(21.5, 138.4), (21.9, 131.0), (22.0, 125.6), (20.9, 122.4)], [(21.2, 142.2), (20.4, 146.6), (19.7, 149.4)]]   # the Commons, on both sides of its front steps
+TERRACE_HIGH = 0.55
 HABITAT = "George H. Carroll Lion Habitat"
 PINE = 83096834                                # the Pine Street bridge and its two walks are one deck
 PINE_WALKS = (1494842370, 1494842376)
@@ -104,7 +127,7 @@ class Bake:
     # ----- buildings -----
     def read_buildings(self):
         table = json.load(open(HERE / "heights.json", encoding="utf8"))["halls"]
-        self.buildings, used = [], {}
+        self.buildings, used, self.old_shape = [], {}, {}       # old_shape: the outline a rebuilt hall had, still the reach of its roof
         for i, b in enumerate(self.campus["buildings"]):
             s = [(p[0], -p[1]) for p in b["shape"]]
             if s[0] == s[-1]:
@@ -154,6 +177,10 @@ class Bake:
                 slug += f"_{used[slug]}"
             self.buildings.append(dict(id=slug, name=nm, kind=kind, tone=tone, levels=levels, height=round(levels * row.get("floor", FLOOR) + FLOOR_ADD, 1),
                                        base=0.0, roof=roof, shape=[[round(x, 1), round(z, 1)] for x, z in s]))
+            if nm in NEW_SOLID:
+                self.old_shape[slug] = self.buildings[-1]["shape"]
+                self.buildings[-1]["shape"] = [list(p) for p in NEW_SOLID[nm]]
+                assert area(NEW_SOLID[nm]) < 0
         self.b_box = np.array([[min(q[0] for q in b["shape"]), min(q[1] for q in b["shape"]), max(q[0] for q in b["shape"]), max(q[1] for q in b["shape"])] for b in self.buildings])
 
     def in_building(self, p, pad=0.0):
@@ -181,6 +208,8 @@ class Bake:
             row = dict(id=w["id"], kind=kind, type=t["highway"], name=t.get("name", ""), w=way_width(t), side=t.get("footway", ""))
             for part in self.clip(w["line"], kind, w["id"]):
                 self.paths.append(dict(row, line=part))
+        for i, (w, line) in enumerate(NEW_WALKS):
+            self.paths.append(dict(id=-1 - i, kind="walk", type="footway", name="", w=w, side="", line=line, new=True))
         self.parking = [w["line"] for w in self.ways if w["t"].get("amenity") == "parking" and "building" not in w["t"] and in_box(w["line"]) and len(w["line"]) > 3]
 
     def clip(self, line, kind, wid):
@@ -271,25 +300,46 @@ class Bake:
         ring = (self.chain("Circular Road", (-349, -80.1), (80, -240.3)) + self.chain("North Wood Avenue", (80, -240.3), (233.3, 81))
                 + self.chain("East Irvine Avenue", (233.3, 81), (-119.5, 282.7)) + self.chain("North Pine Street", (-119.5, 282.7), (-343.2, -143.6)))
         ring = [p for i, p in enumerate(ring) if i == 0 or p != ring[i - 1]]
-        px, box = 0.25, (-420.0, -320.0, 300.0, 360.0)
+        self.core_sd = self.bounds_grid(self.grow(ring, []))
+        self.b_sd = self.bounds_grid(self.grow(ring, LOBES))
+
+    def bounds_grid(self, ring):
+        b = Mask(BOX, 1.0)
+        b.poly(ring)
+        return signed(b.arr(), 1.0)
+
+    def grow(self, ring, lobes):
+        px, box = 0.25, (-460.0, -320.0, 300.0, 400.0)
         m = Mask(box, px)
         m.poly(ring)
         m.line(ring + ring[:1], 0.6)
         for l in self.street("East Irvine Avenue"):    # both lanes of the divided part
             if all(p[0] < 234 for p in l):
                 m.line(l, 0.6)
-        grown = ndi.binary_fill_holes(signed(m.arr(), px) > -BOUND_PUSH)
+        grown = signed(m.arr(), px) > -BOUND_PUSH
+        m = Mask(box, px)
+        for l in lobes:
+            m.poly(l)
+        if lobes:                                       # rounds the corners where a lobe meets the ring
+            grown = signed(signed(grown | m.arr(), px) > -8.0, px) > 8.0
+        grown = ndi.binary_fill_holes(grown)
         lab, _ = ndi.label(grown)
         self.bounds = simplify_ring(trace(lab == lab[int(-box[1] / px), int(-box[0] / px)], box, px), 0.25)
         if area(self.bounds) > 0:
             self.bounds.reverse()
-        b = Mask(BOX, 1.0)
-        b.poly(self.bounds)
-        self.b_sd = signed(b.arr(), 1.0)
+        return self.bounds
 
     def in_bounds(self, p, pad=0.0):
+        return self.at_grid(self.b_sd, p) > pad
+
+    def in_core(self, p):
+        """Inside the ring of streets. Trees and lamps are seeded with this one, so a wider ride never moves them."""
+        return self.at_grid(self.core_sd, p) > 0
+
+    @staticmethod
+    def at_grid(a, p):
         i, j = int(p[0] - BOX[0]), int(p[1] - BOX[1])
-        return 0 <= i < self.b_sd.shape[1] and 0 <= j < self.b_sd.shape[0] and self.b_sd[j, i] > pad
+        return a[j, i] if 0 <= i < a.shape[1] and 0 <= j < a.shape[0] else -1.0
 
     # ----- decks -----
     def make_decks(self):
@@ -419,9 +469,102 @@ class Bake:
                     h = min(3.0, max(0.4, drop + 0.15))
                 self.walls.append(dict(kind=kind, height=round(h, 2), line=[[round(x, 2), round(z, 2)] for x, z in c]))
 
+        for l in TERRACE_WALL:
+            self.walls.append(dict(kind="stone", height=TERRACE_HIGH, line=[list(p) for p in l]))
+
+    # ----- paving drawn by landmarks -----
+    @staticmethod
+    def paving():
+        """The rims of the memorial court, the patio and the court of the Computing and Mathematics Building."""
+        c, (x, z) = COURT["paving"], COURT["ring"]
+        spread, n = math.radians(c["spread"]), 40
+
+        def at(a, r):
+            return (x + math.sin(COURT["yaw"] + a) * r, z + math.cos(COURT["yaw"] + a) * r)
+        turn = [-math.cos(math.pi * i / n) * spread for i in range(n + 1)]
+        rim = [at(a, c["inner"] + c["depth"] * math.sqrt(max(0.0, 1 - (a / spread) ** 2)) + c["edge"]) for a in turn] + [at(a, c["inner"]) for a in reversed(turn)]
+        return [rim] + PAVED
+
+    def brick_discs(self):
+        """Circles that together cover the paving and stay off all stairs: world.gd tells brick from stairs by them."""
+        steps = [(p["line"], p["w"] / 2) for p in self.paths if p["kind"] == "steps"]
+        out = []
+        for rim in self.paving():
+            xs, zs = [p[0] for p in rim], [p[1] for p in rim]
+            todo = [(x, z) for x in np.arange(min(xs), max(xs) + .5, .5) for z in np.arange(min(zs), max(zs) + .5, .5) if inside((x, z), rim)] + rim
+            spots = [(p, min(9.0, min(line_near(p, l)[0] - h for l, h in steps) - 0.3)) for p in todo[::3]]
+            while todo:
+                (x, z), r = max(spots, key=lambda c: (sum(math.dist(c[0], q) < c[1] - 0.05 for q in todo), c[0]))
+                left = [q for q in todo if math.dist((x, z), q) >= r - 0.05]
+                if len(left) == len(todo):
+                    self.notes.append(f"paving too close to stairs at {left[0]}: {len(left)} points")
+                    break
+                todo = left
+                out.append((round(float(x), 2), round(float(z), 2), round(r, 2)))
+        self.notes.append(f"brick circles over the paving: {out}")
+        return out
+
     # ----- masks -----
-    def layers(self, box, px, shadow=True):
-        """Walk and brick, road, building shadow, stairs or brick, building. Streets win over the walks that cross them."""
+    def fields(self, box, nx, nz, reach, paved=False):
+        """The same as layers(), as exact meters to each edge: walk and brick, road, stairs or brick.
+        paved: the paving that a landmark draws itself counts as brick too. The picture maps leave it out, or the shader would cut it away like stairs."""
+        lot, lane, walk, sb = (Field(box, nx, nz, reach) for _ in range(4))
+        for p in self.parking:
+            lot.poly(p)
+        for t in self.campus["points"]:
+            if t["kind"] == "tree":
+                lot.hole(t["x"], -t["y"], ISLAND)
+        for p in self.paths:
+            (lane if p["kind"] == "road" else walk).line(p["line"], p["w"], caps=p["kind"] != "steps")
+            if p["kind"] == "steps":
+                sb.line(p["line"], p["w"], caps=False)
+        for rim in self.paving():
+            walk.poly(rim)
+            if paved:
+                sb.poly(rim)
+        for x, z, r in BRICK:
+            walk.disc(x, z, r)
+            sb.disc(x, z, r)
+        w, r = walk.d, lane.d
+        return np.minimum(w, -r), np.maximum(r, np.minimum(lot.d, -w)), np.minimum(sb.d, -r)
+
+    def tree_shade(self, f, fine):
+        """Leafy shade under every tree, slid to the southeast like the shadows of the halls. Sizes come from data/oaks.json."""
+        shapes = json.load(open(GAME / "data" / "oaks.json", encoding="utf8"))["shapes"]
+        reach, middle = {}, {}
+        for k in (0, 1, 2):
+            own = [s for s in shapes if s["kind"] == k]
+            reach[k] = sum(max(r[1] + r[3] for r in s["rings"]) for s in own) / len(own)
+            middle[k] = sum(s["heart"][0] for s in own) / len(own)
+        for x, z, kind, size in self.trees:
+            rng = random.Random(f"shade {x} {z}")
+            slide, far = middle[kind] * size * SHADE_SLIDE, reach[kind] * size * 0.94
+            cx, cz = x + slide, z + slide
+            f.seg((x, z), (cx, cz), 0.24 * size)
+            f.disc(cx, cz, far * 0.62)
+            turn = rng.random() * math.tau
+            for i in range(8):                          # the big clumps
+                a = turn + math.tau * (i + rng.uniform(-.25, .25)) / 8
+                r = far * rng.uniform(.27, .36)
+                f.disc(cx + math.sin(a) * (far - r), cz + math.cos(a) * (far - r), r)
+            if not fine or self.at_grid(self.b_sd, (x, z)) < -40:
+                continue
+            for i in range(26):                         # leaves on the rim
+                a = turn + math.tau * (i + rng.uniform(-.4, .4)) / 26
+                r = rng.uniform(.30, .52)
+                o = far * rng.uniform(.88, 1.02)
+                f.disc(cx + math.sin(a) * o, cz + math.cos(a) * o, r)
+            for i in range(int(far * 4)):               # flecks of light in twos and threes, most of them near the rim
+                a, o = rng.random() * math.tau, far * math.sqrt(rng.uniform(.12, .86))
+                px, pz, r = cx + math.sin(a) * o, cz + math.cos(a) * o, rng.uniform(.26, .46)
+                for k in range(rng.choice((1, 2, 2, 3))):
+                    f.hole(px, pz, r)
+                    a = rng.random() * math.tau
+                    px, pz, r = px + math.sin(a) * r * 1.1, pz + math.cos(a) * r * 1.1, r * rng.uniform(.6, .9)
+
+    def layers(self, box, px, shadow=True, old=False):
+        """Walk and brick, road, building shadow, stairs or brick, building. Streets win over the walks that cross them.
+        old: without what 0.2 added, so props.py seeds the same trees as before."""
         lot, lane, walk, sb, solid, shade = (Mask(box, px) for _ in range(6))
         for p in self.parking:
             lot.poly(p)
@@ -429,30 +572,36 @@ class Bake:
             if t["kind"] == "tree":
                 lot.disc(t["x"], -t["y"], ISLAND, 0)
         for p in self.paths:
+            if old and p.get("new"):
+                continue
             (lane if p["kind"] == "road" else walk).line(p["line"], p["w"], caps=p["kind"] != "steps")
             if p["kind"] == "steps":
                 sb.line(p["line"], p["w"], caps=False)
-        for x, z, r in BRICK:
-            walk.disc(x, z, r)
-            sb.disc(x, z, r)
+        for m in (walk, sb):
+            for rim in [] if old else self.paving():
+                m.poly(rim)
+            for x, z, r in BRICK:
+                m.disc(x, z, r)
         for b in self.buildings:
             if b["kind"] != "shelter":
-                solid.poly(b["shape"])
+                solid.poly(self.old_shape.get(b["id"], b["shape"]) if old else b["shape"])
             if shadow:
                 n = min(8.0, b["height"] * 0.42) * math.sqrt(.5)
                 k = max(1, int(n / px / 1.5))
                 for i in range(k + 1):
-                    shade.poly([(x + n * i / k, z + n * i / k) for x, z in b["shape"]])
+                    shade.poly([(x + n * i / k, z + n * i / k) for x, z in self.old_shape.get(b["id"], b["shape"])])
         w, r = walk.arr(), lane.arr()
         return w & ~r, r | (lot.arr() & ~w), shade.arr(), sb.arr() & ~r, solid.arr()
 
     def ground_map(self, name, box, size, rng):
+        px = (box[2] - box[0]) / size
+        walk, road, sb = self.fields(box, size, size, rng)
+        shade = Field(box, size, size, rng)
+        self.tree_shade(shade, px < 0.5)
         over = 3
-        px = (box[2] - box[0]) / size / over
-        maps = self.layers(box, px)[:4]
-        soft = (0.30 if px < 0.2 else 0.5) / px      # so edges do not wobble near the camera
-        chan = [np.clip(np.round((shrink(ndi.gaussian_filter(signed(m, px), soft), over) / rng * 0.5 + 0.5) * 255), 0, 255).astype(np.uint8) for m in maps]
-        Image.fromarray(np.dstack(chan)).save(OUT / name, optimize=True)
+        halls = np.maximum(shrink(signed(self.layers(box, px / over)[2], px / over), over), -rng)
+        maps = (walk, road, np.maximum(shade.d, halls), sb)
+        Image.fromarray(np.dstack([to_bytes(m, 2 * rng / 255) for m in maps])).save(OUT / name, optimize=True)
 
     # ----- everything out -----
     def write(self):
@@ -473,7 +622,8 @@ class Bake:
         CX, CZ = np.meshgrid(BOX[0] + 0.5 + np.arange(R.shape[1]), BOX[1] + 0.5 + np.arange(R.shape[0]))
         k = np.zeros(R.shape, np.uint8)
         k[R], k[G], k[A] = 1, 2, 4
-        for x, z, r in BRICK:
+        brick = BRICK + self.brick_discs()
+        for x, z, r in brick:
             k[(np.hypot(CX - x, CZ - z) < r) & A] = 3
         k[S] = 5
         pond = Mask(BOX, 1.0)
@@ -486,15 +636,17 @@ class Bake:
         pack("surface.bin", k)
 
         xs, zs = [p[0] for p in self.bounds], [p[1] for p in self.bounds]
-        x0, z0 = float(round((min(xs) + max(xs)) / 2 - 320)), float(round((min(zs) + max(zs)) / 2 - 320))
-        near = (x0, z0, x0 + 640, z0 + 640)      # 0.3125 m a pixel
+        x0, z0 = (float(round((min(v) + max(v) - NEAR_SIDE) / 4) * 2) for v in (xs, zs))
+        near = (x0, z0, x0 + NEAR_SIDE, z0 + NEAR_SIDE)      # 0.344 m a pixel
         assert min(xs) > near[0] + 4 and max(xs) < near[2] - 4 and min(zs) > near[1] + 4 and max(zs) < near[3] - 4, (near, min(xs), max(xs), min(zs), max(zs))
         far = (BOX[0], BOX[1], BOX[0] + 1828.0, BOX[1] + 1828.0)
+        pr, pl = make_props(self), make_places(self)
+        self.trees = pr["trees"]
         self.ground_map("ground_near.png", near, 2048, NEAR_RANGE)
         self.ground_map("ground_far.png", far, 2048, FAR_RANGE)
-        # exact edges for the ride maths: walk, road, stairs or brick. One byte each, 4 cm a step, 0.5 m cells
-        r, g, _, a, _ = self.layers(near, 0.125, shadow=False)
-        edge = np.stack([np.clip(np.round(shrink(signed(m, 0.125), 4) / 0.04 + 128), 0, 255).astype(np.uint8) for m in (r, g, a)])
+        # exact edges for the ride maths: walk, road, stairs or brick. One byte each, 2 cm a step, 0.5 m cells
+        n = int(NEAR_SIDE / EDGE_STEP)
+        edge = np.stack([to_bytes(m, EDGE_UNIT) for m in self.fields(near, n, n, 3.0, True)])
         pack("edges.bin", edge)
 
         self.start = dict(x=40.8, z=50.2, yaw=3.037)   # on the walk that rolls down into the plaza, the whole big fountain in view
@@ -504,15 +656,14 @@ class Bake:
             surface=dict(file="surface.bin", nx=k.shape[1], nz=k.shape[0], step=1.0),
             ground_near=dict(file="ground_near.png", box=list(near)), ground_far=dict(file="ground_far.png", box=list(far)),
             bounds=r2(self.bounds), start=self.start,
-            edges=dict(file="edges.bin", box=list(near), nx=edge.shape[2], nz=edge.shape[1], step=0.5, unit=0.04, zero=128),
-            brick=[list(b) for b in BRICK], water=[list(w) for w in WATER], lift=LIFT))
+            edges=dict(file="edges.bin", box=list(near), nx=edge.shape[2], nz=edge.shape[1], step=EDGE_STEP, unit=EDGE_UNIT, zero=128),
+            brick=[list(b) for b in brick], water=[list(w) for w in WATER], lift=LIFT))
         js("buildings.json", self.buildings)
         js("stairs.json", [dict(s, a=r2([s["a"]])[0], b=r2([s["b"]])[0]) for s in self.stairs])
         js("walls.json", self.walls)
         js("decks.json", [dict({k: v for k, v in d.items() if k != "level"}, line=r2(d["line"])) for d in self.decks])
         walks = [(p, p["line"] if p["kind"] == "road" else self.rideable(p["line"])) for p in self.paths if any(self.in_bounds(q) for q in resample(p["line"], 4.0))]
         js("walks.json", [dict(kind=p["kind"], name=p["name"], width=p["w"], line=r2(l)) for p, l in walks if l])
-        pr, pl = make_props(self), make_places(self)
         js("props.json", pr)
         js("places.json", pl, GAME / "data")
 

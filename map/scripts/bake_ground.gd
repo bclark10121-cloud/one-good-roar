@@ -11,7 +11,7 @@ const TerrainMesh := preload("res://scripts/view/terrain_mesh.gd")
 const StairsMesh := preload("res://scripts/view/stairs_mesh.gd")
 const DATA := "res://data/world/"
 const SOURCES: Array[String] = ["res://data/streets.json", DATA + "world.json", DATA + "height.bin", DATA + "surface.bin", DATA + "edges.bin",
-	DATA + "ground_near.png", DATA + "walks.json", DATA + "stairs.json", DATA + "walls.json", DATA + "decks.json",
+	DATA + "buildings.json", DATA + "walks.json", DATA + "stairs.json", DATA + "walls.json", DATA + "decks.json",
 	"res://scripts/view/terrain_mesh.gd", "res://scripts/view/stairs_mesh.gd", "res://tools/map/bake_ground.gd"]
 const LAWN_STEP := 2         ## meters a cell of the mowing map near the ride
 const LAWN_FAR := 4
@@ -20,7 +20,7 @@ const STREET_REACH := 16.0
 const HABITAT := Vector3(82.0, -4.0, 25.0)   ## its tall fence is drawn by the lion habitat
 
 var _world: World
-var _near: Image
+var _homes: Array[Dictionary] = []
 var _rows: Array[Dictionary] = []
 
 
@@ -31,7 +31,7 @@ func _initialize() -> void:
 		print("BAKE world does not load: ", _world.error)
 		quit(1)
 		return
-	_near = (load(DATA + str(_world.info.ground_near.file)) as Texture2D).get_image()
+	_read_homes()
 	var stairs: Array = _json(DATA + "stairs.json")
 	var net: TerrainMesh = TerrainMesh.new()
 	net.build(_world, _json(DATA + "walks.json"))
@@ -218,11 +218,24 @@ func _streets(box: Vector4) -> Image:
 	return Image.create_from_data(nx, nz, false, Image.FORMAT_RGB8, out)
 
 
-## Steps and walls inside a building's shadow take its tone.
+## Steps and walls inside a building's shadow take its tone. Leafy shade is left out: a step is one flat tone.
 func _shade_at(p: Vector2) -> Color:
-	var box: Array = _world.info.ground_near.box
-	var u: int = int((p.x - float(box[0])) / (float(box[2]) - float(box[0])) * _near.get_width())
-	var v: int = int((p.y - float(box[1])) / (float(box[3]) - float(box[1])) * _near.get_height())
-	if u < 0 or v < 0 or u >= _near.get_width() or v >= _near.get_height():
-		return Color.WHITE
-	return WorldView.COLORS.shade if _near.get_pixel(u, v).b > 0.5 else Color.WHITE
+	for h: Dictionary in _homes:
+		if (h.box as Rect2).has_point(p):
+			for k: int in 9:
+				if Geometry2D.is_point_in_polygon(p - Vector2.ONE * float(h.slide) * k / 8.0, h.shape):
+					return WorldView.COLORS.shade
+	return Color.WHITE
+
+
+## The outline of every building and how far its shadow falls, as in bake_world.py.
+func _read_homes() -> void:
+	for row: Dictionary in _json(DATA + "buildings.json"):
+		var shape: PackedVector2Array = PackedVector2Array()
+		for q: Array in row.shape:
+			shape.append(Vector2(q[0], q[1]))
+		var slide: float = minf(8.0, float(row.height) * 0.42) * sqrt(0.5)
+		var box: Rect2 = Rect2(shape[0], Vector2.ZERO)
+		for q: Vector2 in shape:
+			box = box.expand(q).expand(q + Vector2.ONE * slide)
+		_homes.append({"shape": shape, "slide": slide, "box": box})

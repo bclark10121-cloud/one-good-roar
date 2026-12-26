@@ -9,6 +9,7 @@ The same input always gives the same files."""
 import hashlib, json, math, random, re, sys, zlib
 from pathlib import Path
 import numpy as np
+import downtown
 import west
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
@@ -117,6 +118,13 @@ def in_box(line):
     return any(BOX[0] - 20 < x < BOX[2] + 20 and BOX[1] - 20 < z < BOX[3] + 20 for x, z in line)
 
 
+def split(name, maps):
+    """A near map again as two pictures the game loads: walk and road, shade and stairs. One of them is quick enough to hand to the
+    graphics card between two frames, the whole is not. Red and green only."""
+    for what, two in (("edges", maps[:2]), ("shade", maps[2:])):
+        Image.fromarray(np.dstack([*two, np.zeros_like(two[0])])).save(OUT / name.replace(".png", f"_{what}.png"), optimize=True)
+
+
 class Bake:
     def __init__(self, src):
         self.src = Path(src)
@@ -130,6 +138,7 @@ class Bake:
         self.read_paths()
         self.make_bounds()
         self.stadium_pad()
+        self.town_pads()
         self.make_decks()
         self.make_stairs()
         self.carve()
@@ -177,7 +186,7 @@ class Bake:
             club = next((k for at, k in west.ROW_HOUSES if math.dist(at, (cx, cz)) < 3), None)      # a real club: a number and no name
             old = "" if club else old
             size, nm = abs(area(s)), NEW_NAMES.get(old, old)
-            downtown = 60 < cx < 620 and 380 < cz < 1130
+            in_town = 60 < cx < 620 and 380 < cz < 1130
             if nm in SHELTERS:
                 tone, kind = "campus", "shelter"
             elif ty in ("university", "dormitory", "school") or nm == "Memorial Amphitheater":
@@ -188,7 +197,7 @@ class Bake:
                 tone, kind = "town", "church"
             elif ty == "garage" or size < 45:
                 tone, kind = "garage", "shed"
-            elif ty == "house" or (size < 420 and not downtown and ty == "yes"):
+            elif ty == "house" or (size < 420 and not in_town and ty == "yes"):
                 tone, kind = "house", "house"
             else:
                 tone, kind = "town", "shop"
@@ -234,8 +243,24 @@ class Bake:
         self.new_homes = {"lagrange_hall"}
         self.row = {h["id"] for h in west.DATA["houses"]}
         assert sum(b["id"] in {h["id"] for h in west.DATA["houses"]} for b in self.buildings) == 5
-        next(b for b in self.buildings if b["id"] == GARAGE["id"])["own"] = True      # scripts/view/garage_view.gd draws it and scripts/sim/garage.gd holds its walls
+        for i in (GARAGE["id"], downtown.DECK["id"]):
+            next(b for b in self.buildings if b["id"] == i)["own"] = True      # garage_view.gd draws it and garage.gd holds its walls. The second one is downtown
+        self.drop_names()
         self.b_box = np.array([[min(q[0] for q in b["shape"]), min(q[1] for q in b["shape"]), max(q[0] for q in b["shape"]), max(q[1] for q in b["shape"])] for b in self.buildings])
+
+    def drop_names(self):
+        """No name of a private business or a home is in the game. An id that says one becomes shop_<number>, unless a piece of the game uses it."""
+        used = "".join(f.read_text(encoding="utf8") for d in ("data", "scripts") for f in sorted((GAME / d).rglob("*")) if f.suffix in (".json", ".gd") and "world" not in f.relative_to(GAME).parts
+                       and f.name not in ("places.json", "jumps.json"))
+        self.renamed, n = {}, 0
+        for b in self.buildings:
+            if not b["name"] or b["tone"] == "campus" or b["kind"] == "church" or "Church" in b["name"] or b["name"] in downtown.PUBLIC or b["id"] in self.row or b["id"] in (GARAGE["id"], "lagrange_hall"):
+                continue
+            b["name"] = ""
+            n += 1
+            if f'"{b["id"]}"' not in used and b["id"] not in downtown.DATA["shops"]:
+                self.renamed[b["id"]] = b["id"] = f"shop_{n}"
+        self.notes.append(f"names taken off {n} private buildings, new ids {len(self.renamed)}: {self.renamed}")
 
     def in_building(self, p, pad=0.0):
         """The solid building at p, or within pad of it."""
@@ -263,6 +288,11 @@ class Bake:
             row = dict(id=w["id"], kind=kind, type=t["highway"], name=t.get("name", ""), w=way_width(t), side=t.get("footway", ""))
             parts = self.clip(w["line"], kind, w["id"])
             now = west.CHANGED.get(w["id"], w["line"])
+            if w["id"] in downtown.PARK_RINGS or kind == "steps" and math.dist(w["line"][0], (357.9, 586.8)) + math.dist(w["line"][-1], (357.9, 586.8)) < 13:
+                self.gone += [dict(row, line=part) for part in parts]
+                if kind == "steps":
+                    self.paths.append(dict(row, w=4.0, line=downtown.POST_STEPS, new=True, west=True, town=True))
+                continue
             if w["id"] in west.CHANGED or any(inside(p, s) for p in resample(w["line"], 0.5) for s in self.stadium + [self.pad_grown]):
                 self.gone += [dict(row, line=part) for part in parts]
                 self.paths += [dict(row, line=part, new=True, west=True) for part in self.clip(now, kind, w["id"], [self.pad_grown])]
@@ -277,8 +307,64 @@ class Bake:
             self.paths.append(dict(id=-201 - i, kind="road", type="service", name="", w=w, side="", line=line, new=True))
         for i, (kind, w, line) in enumerate(west.WALKS):
             self.paths.append(dict(id=-301 - i, kind=kind, type="service" if kind == "road" else "footway", name="", w=w, side="", line=line, new=True, west=True))
+        self.floors = [tuple(f) for f in downtown.DATA["floors"]]
+        self.aprons = [[tuple(q) for q in d["area"]] for d in downtown.DECK["doors"]]
+        more = downtown.paths(self)
+        self.take_walks([(w, l) for kind, w, l, m in more if m.get("paved")])
+        for i, (kind, w, line, marks) in enumerate(more):
+            for part in [line] if marks or kind == "apron" else self.clip(line, kind, -501 - i, []) or [line]:
+                self.paths.append(dict(id=-501 - i, kind="road" if kind == "apron" else kind, type=dict(road="service", apron="apron").get(kind, "footway"), name="", w=w, side="", line=part, new=True, west=True, town=True, **marks))
         self.lots = [west.LOTS.get(w["id"], w["line"]) for w in self.ways if w["t"].get("amenity") == "parking" and "building" not in w["t"] and in_box(w["line"]) and len(w["line"]) > 3]
         self.parking = [w["line"] for w in self.ways if w["t"].get("amenity") == "parking" and "building" not in w["t"] and in_box(w["line"]) and len(w["line"]) > 3]
+
+        for i, (w, line) in enumerate(downtown.pockets(self)):
+            self.paths.append(dict(id=-10001 - i, kind="walk", type="footway", name="", w=w, side="", line=line, new=True, west=True, town=True, paved=True))
+
+    def paved_mask(self, box, px):
+        m = Mask(box, px)
+        for p in self.paths:
+            if p.get("paved"):
+                m.line(p["line"], p["w"], caps=False)
+        return m.arr()
+
+    def take_walks(self, paved):
+        """The mapped sidewalks that run inside the new paving go. Crossings stay. Mobile Plaza is a walk from wall to wall."""
+        f = Mask(downtown.NEAR, 0.25)
+        for w, l in paved:
+            f.line(l, w + 0.8, caps=False)
+        a = f.arr()
+
+        def under(p):
+            i, j = int((p[0] - downtown.NEAR[0]) / 0.25), int((p[1] - downtown.NEAR[1]) / 0.25)
+            return 0 <= i < a.shape[1] and 0 <= j < a.shape[0] and bool(a[j, i])
+        keep, taken = [], 0
+        for p in self.paths:
+            if p["kind"] == "road" and p["name"] == downtown.PLAZA and p["type"] == "tertiary":
+                on = [q for q in resample(p["line"], 1.0) if math.dist(q, downtown.C["mobile"][1]) > 5.5 and math.dist(q, downtown.C["mobile"][2]) > 5.5 and 252 < q[0] < 374]
+                off = [q for q in resample(p["line"], 1.0) if q not in on]
+                if len(on) > 5:
+                    self.gone.append(p)
+                    keep.append(dict(p, kind="walk", type="footway", line=simplify(on, 0.02), new=True, west=True, town=True, paved=True))
+                    for part in (  [q for q in off if q[0] < on[len(on) // 2][0]], [q for q in off if q[0] > on[len(on) // 2][0]]):
+                        if len(part) > 1:
+                            keep.append(dict(p, line=simplify(part, 0.02), new=True, west=True, town=True))
+                    continue
+            if p["kind"] != "walk" or p["side"] == "crossing" or not any(map(under, r := resample(p["line"], 0.5))):
+                keep.append(p)
+                continue
+            parts, cur = [], []
+            for q in r:
+                if under(q):
+                    parts.append(cur)
+                    cur = []
+                else:
+                    cur.append(q)
+            parts = [c for c in parts + [cur] if len(c) > 1 and length(c) > 3.0]
+            taken += length(p["line"]) - sum(map(length, parts))
+            self.gone.append(p)
+            keep += [dict(p, line=simplify(c, 0.02), new=True, west=True, town=True) for c in parts]
+        self.paths = keep
+        self.notes.append(f"mapped sidewalks under the new paving: {taken:.0f} m")
 
     @staticmethod
     def wider(ring, far):
@@ -354,7 +440,7 @@ class Bake:
     def chain(self, name, a, b):
         """Walks the named street from its point nearest a to its point nearest b."""
         edges = {}
-        for l in self.street(name):
+        for l in self.street(*([name] if isinstance(name, str) else name)):
             for p, q in zip(l, l[1:]):
                 edges.setdefault(p, set()).add(q)
                 edges.setdefault(q, set()).add(p)
@@ -383,6 +469,10 @@ class Bake:
         north = [self.chain(*s) for s in NORTH_STREETS] + NORTH_ENDS
         self.north_sd = self.bounds_grid(self.grow(ring, LOBES + [NORTH_LOBE], north))      # the ride of 0.6
         self.b_sd = self.bounds_grid(self.grow(ring, LOBES + [NORTH_LOBE] + west.LOBES + [self.wider(west.OUTLINE, west.OUT_GROW)], north + [self.chain(*s) for s in west.STREETS], (-640.0, -470.0, 300.0, 440.0)))
+        self.west_sd = self.b_sd                                    # the ride of 0.7
+        self.west_bounds = self.bounds
+        self.b_sd = self.bounds_grid(self.grow(ring, LOBES + [NORTH_LOBE] + west.LOBES + [self.wider(west.OUTLINE, west.OUT_GROW)] + downtown.LOBES,
+                                               north + [self.chain(*s) for s in west.STREETS + downtown.STREETS], (-640.0, -470.0, 660.0, 960.0)))
 
     def bounds_grid(self, ring):
         b = Mask(BOX, 1.0)
@@ -414,6 +504,10 @@ class Bake:
 
     def in_bounds(self, p, pad=0.0):
         return self.at_grid(self.b_sd, p) > pad
+
+    def in_west(self, p, pad=0.0):
+        """Inside the ride of 0.7."""
+        return self.at_grid(self.west_sd, p) > pad
 
     def in_core(self, p):
         """Inside the ring of streets. Trees and lamps are seeded with this one, so a wider ride never moves them."""
@@ -533,6 +627,13 @@ class Bake:
         self.notes.append(f"stadium pad: biggest cut {((self.H - want) * k)[out].max():.2f} m, biggest fill {((want - self.H) * k)[out].max():.2f} m outside its outline")
         self.H = np.where(f.d > 0, s["rim"], self.H + (want - self.H) * k)
 
+    def town_pads(self):
+        """Level lawn under the metal animals of the arts center."""
+        for x, z, r in downtown.DATA["pads"]:
+            d = np.hypot(self.X - x, self.Z - z)
+            k = np.clip((r + 3.6 - d) / 2.2, 0, 1)
+            self.H += (self.y((x, z)) - self.H) * k * k * (3 - 2 * k)
+
     def pit_floor(self):
         """The ground inside the parking deck: well under its first floor and under all the ground round it, or a low look finds the gap."""
         c = [tuple(p) for p in GARAGE["corners"]]
@@ -634,11 +735,15 @@ class Bake:
         walk.poly(west.OUTLINE)                 # nothing grows on the floor of the stadium
         for p in self.lots:
             lot.poly(p)
+        for a in self.aprons:
+            lane.poly(a)
+        for x, z, r in self.floors:
+            walk.disc(x, z, r)
         for t in self.campus["points"]:
             if t["kind"] == "tree":
                 lot.hole(t["x"], -t["y"], ISLAND)
         for p in self.paths:
-            (lane if p["kind"] == "road" else walk).line(p["line"], p["w"], caps=p["kind"] != "steps")
+            (lane if p["kind"] == "road" else walk).line(p["line"], p["w"], caps=p["kind"] != "steps" and not p.get("paved") and p["type"] != "apron")
             if p["kind"] == "steps":
                 sb.line(p["line"], p["w"], caps=False)
         for rim in self.paving():
@@ -685,7 +790,7 @@ class Bake:
                     a = rng.random() * math.tau
                     px, pz, r = px + math.sin(a) * r * 1.1, pz + math.cos(a) * r * 1.1, r * rng.uniform(.6, .9)
 
-    def layers(self, box, px, shadow=True, old=False, west_too=True):
+    def layers(self, box, px, shadow=True, old=False, west_too=True, town=True):
         """Walk and brick, road, building shadow, stairs or brick, building. Streets win over the walks that cross them.
         old: without what 0.2 added, so props.py seeds the same trees as before. west_too: False leaves out what 0.7 added."""
         lot, lane, walk, sb, solid, shade = (Mask(box, px) for _ in range(6))
@@ -695,12 +800,17 @@ class Bake:
         for t in self.campus["points"]:
             if t["kind"] == "tree":
                 lot.disc(t["x"], -t["y"], ISLAND, 0)
-        for p in self.paths if west_too else self.paths + self.gone:
-            if old and p.get("new") or p.get("west") and not west_too:
+        for p in self.paths if west_too and town else self.paths + self.gone:
+            if old and p.get("new") or p.get("west") and not west_too or p.get("town") and not town:
                 continue
-            (lane if p["kind"] == "road" else walk).line(p["line"], p["w"], caps=p["kind"] != "steps")
+            (lane if p["kind"] == "road" else walk).line(p["line"], p["w"], caps=p["kind"] != "steps" and not p.get("paved") and p["type"] != "apron")
             if p["kind"] == "steps":
                 sb.line(p["line"], p["w"], caps=False)
+        if west_too and town:
+            for a in self.aprons:
+                lane.poly(a)
+            for x, z, r in self.floors:
+                walk.disc(x, z, r)
         for m in (walk, sb):
             for rim in [] if old else self.paving():
                 m.poly(rim)
@@ -735,7 +845,10 @@ class Bake:
         over = 3
         halls = np.maximum(shrink(signed(self.layers(box, px / over)[2], px / over), over), -rng)
         maps = (walk, road, np.maximum(shade.d, halls), sb)
-        Image.fromarray(np.dstack([to_bytes(m, 2 * rng / 255) for m in maps])).save(OUT / name, optimize=True)
+        maps = [to_bytes(m, 2 * rng / 255) for m in maps]
+        Image.fromarray(np.dstack(maps)).save(OUT / name, optimize=True)
+        if px < 0.5:
+            split(name, maps)
 
     # ----- everything out -----
     def write(self):
@@ -769,18 +882,24 @@ class Bake:
             k[np.hypot(CX - x, CZ - z) < r] = 6
         pack("surface.bin", k)
 
-        xs, zs = [p[0] for p in self.bounds], [p[1] for p in self.bounds]
+        xs, zs = [p[0] for p in self.west_bounds], [p[1] for p in self.west_bounds]
         near = NEAR
         assert min(xs) > near[0] + 4 and max(xs) < near[2] - 4 and min(zs) > near[1] + 4 and max(zs) < near[3] - 4, (near, min(xs), max(xs), min(zs), max(zs))
+        town = tuple(near[k % 2] + round((downtown.NEAR[k] - near[k % 2]) / (NEAR_PX * 32)) * NEAR_PX * 32 for k in range(4))      # on the same pixels and cells as the first one
+        assert all(near[0] + 4 < x < near[2] - 4 and near[1] + 4 < z < near[3] - 4 or town[0] + 4 < x < town[2] - 4 and town[1] + 4 < z < town[3] - 4 for x, z in self.bounds), town
         far = (BOX[0], BOX[1], BOX[0] + 1828.0, BOX[1] + 1828.0)
         pr, pl = make_props(self), make_places(self)
         self.trees = pr["trees"]
         self.ground_map("ground_near.png", near, NEAR_PX, NEAR_RANGE)
+        self.ground_map("ground_town.png", town, NEAR_PX, NEAR_RANGE)
         self.ground_map("ground_far.png", far, 1828.0 / 2048, FAR_RANGE)
         # exact edges for the ride maths: walk, road, stairs or brick. One byte each, 2 cm a step, 0.5 m cells
         n, m = (int((near[k + 2] - near[k]) / EDGE_STEP) for k in (0, 1))
         edge = np.stack([to_bytes(d, EDGE_UNIT) for d in self.fields(near, n, m, 3.0, True)])
         pack("edges.bin", edge)
+        n, m = (int((town[k + 2] - town[k]) / EDGE_STEP) for k in (0, 1))
+        edge2 = np.stack([to_bytes(d, EDGE_UNIT) for d in self.fields(town, n, m, 3.0, True)])
+        pack("edges_town.bin", edge2)
 
         self.start = dict(x=40.8, z=50.2, yaw=3.037)   # on the walk that rolls down into the plaza, the whole big fountain in view
         js("world.json", dict(
@@ -791,14 +910,19 @@ class Bake:
             bounds=r2(self.bounds), start=self.start,
             edges=dict(file="edges.bin", box=list(near), nx=edge.shape[2], nz=edge.shape[1], step=EDGE_STEP, unit=EDGE_UNIT, zero=128),
             brick=[list(b) for b in brick], water=[list(w) for w in WATER], lift=LIFT,
-            pits=[dict(id=GARAGE["id"], corners=GARAGE["corners"], y=self.pit_floor())],
+            towns=[dict(id="downtown", ground_near=dict(file="ground_town.png", box=list(town)), homes=[list(h) for h in downtown.HOMES],
+                        edges=dict(file="edges_town.bin", box=list(town), nx=edge2.shape[2], nz=edge2.shape[1], step=EDGE_STEP, unit=EDGE_UNIT, zero=128))],
+            floors=[list(f) for f in self.floors], old_town=[list(q) for q in downtown.BRICKS],
+            digs=downtown.deck_digs(),
+            pits=[dict(id=GARAGE["id"], corners=GARAGE["corners"], y=self.pit_floor()), dict(id=downtown.DECK["id"], corners=downtown.deck_pit(), y=downtown.DECK["y"])],
             holes=[dict(id=west.STADIUM["id"], outline=[list(p) for p in west.OUTLINE], rim=west.STADIUM["rim"])]))
         js("buildings.json", self.buildings)
         js("stairs.json", [dict(s, a=r2([s["a"]])[0], b=r2([s["b"]])[0]) for s in self.stairs])
         js("walls.json", self.walls)
         js("decks.json", [dict({k: v for k, v in d.items() if k != "level"}, line=r2(d["line"])) for d in self.decks])
-        walks = [(p, p["line"] if p["kind"] == "road" else self.rideable(p["line"])) for p in self.paths if any(self.in_bounds(q) for q in resample(p["line"], 4.0))]
-        js("walks.json", [dict(kind=p["kind"], name=p["name"], width=p["w"], line=r2(l)) for p, l in walks if l])
+        walks = [(p, p["line"] if p["kind"] == "road" or p.get("paved") else self.rideable(p["line"])) for p in self.paths if any(self.in_bounds(q) for q in resample(p["line"], 4.0))]
+        js("walks.json", [dict(kind=p["kind"], name=p["name"], width=p["w"], line=r2(l), **({"paved": True} if p.get("paved") else {})) for p, l in walks if l])
+        js("paint.json", downtown.paint(self))
         js("props.json", pr)
         js("places.json", pl, GAME / "data")
 

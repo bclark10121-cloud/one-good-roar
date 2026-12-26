@@ -27,11 +27,18 @@ The artist does not endorse this game.
 
 - Limelight by Sorkin Type Co. SIL Open Font License 1.1. The licence text is in `fonts/OFL-limelight.txt`.
 
+The painted shop signs downtown (`art/downtown/shop_signs.png`) use these too. Only the painted letters are in the game, not the fonts.
+
+- SIL Open Font License 1.1 (https://openfontlicense.org): Righteous and Marcellus by Astigmatic, Coustard by The Coustard Project Authors (Vernon Adams), Graduate by Eduardo Tunni, Lilita One by Juan Montoreano, Lora by The Lora Project Authors (Cyreal), Sniglet by Haley Fiege with Brenda Gallo and Pablo Impallari, Fraunces by The Fraunces Project Authors, Space Mono by The Space Mono Project Authors, Cinzel Decorative by Natanael Gama, Rammetto One by The Rammetto Project Authors.
+- Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0): Chewy by Font Diner, Inc DBA Sideshow.
+
 ## Made for this game
 
 - Sound effects made in code with the `make_*.py` scripts in `tools/`. That covers the bells, the rides, the squirrels, the lions, the eagle, the food stops, the people, the parking deck, the wind of the seasons, the stadium crowd and the errands.
 - The march of the band (`tools/make_band.py`), the three songs of the singing contest and the five house bells (`tools/make_sing.py`). Our own tunes, written and played in code. No recording and no known tune was used.
 - The Greek Row houses, their names, letters and crests, the band, its uniforms and the crowd pictures. All made up for this game. They stand for no real chapter.
+- Downtown: the shops with their names and signs, the murals, the banners and the paw prints, drawn in code. The shop names are made up and stand for no real shop.
+- The Renaissance fair, its people and its joust. The dance (`tools/make_fair.py`) and the notes of the paws (`tools/make_paw_sounds.py`) are our own, played in code.
 - The start screen drawn in code.
 - The two pictures of the opening story made with Google's Gemini image model.
 - Icon picture and look sketches made with Google's Gemini image model. The icon was then resized and its ground settled to one color. The one color icon is cut from the same picture.

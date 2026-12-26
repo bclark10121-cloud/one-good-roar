@@ -1,6 +1,7 @@
 # One Good Roar: backlog
 
 ## Out now
+- 0.8.0 Downtown: Court Street with 176 shop fronts, the theatre, the post office, an alley and a street under lights, big purple paw prints on the roads, Wilson Park with its fountain, a second parking deck, an ice cream shop, 17 more true stories, 12 new finds and a Renaissance fair with a joust
 - 0.7.0 Game day: the new stadium to ride in and up to the top, a marching band of eight that falls in behind you, late for class, hot coffee in finals week, the parking hunt and Greek Row with five made up houses, recruitment week and a singing contest
 - 0.6.0 The lions and much more: Leo and Una in their yard, Leo's roar at graduation, two students in lion suits, a storybook opening, 34 true landmark stories, the e-bike and the e-skateboard, a parking deck you ride inside, dorm rooms, three food stops, five people, four seasons and an eagle
 - 0.5.0 Squirrels: six large squirrels, cat sized, that chase you across the lawns. Ride off, ring your bell or stop. One that catches you rides on your handlebars, rings your bell and takes nothing. A setting turns the chase off
@@ -10,24 +11,21 @@
 - 0.1.0 The first ride: the campus core, the e-scooter and the start screen
 
 ## Next, in order
-1. Downtown: Court Street with its shops, the theatre, the park with its fountain, old homes, a second parking deck and big purple paw prints painted on the roads
-2. The Renaissance fair in the park, with a joust
-3. The rest of the campus halls in full detail, the ball park and a star show in the planetarium
-4. Evening and night rides
-5. Postcards of your own rides
+1. The rest of the campus halls in full detail, the ball park and a star show in the planetarium
+2. Evening and night rides
+3. Postcards of your own rides
+4. Tricks and ramps, runs against your own ghost, move-in day with a couch in tow and a ride that shows you around by itself
+5. A smoother ride on phones and tilt to steer
 6. The old stadium north of downtown
 
 ## Ideas to choose from
 1. A First Friday evening downtown with the street closed to cars
-2. Tilt steering on phones
-3. Tap a place on the map and the ride goes there
-4. A ghost of your own best ride
-5. A ride down to the river
-6. Lost blues records that add songs to the ride radio
-7. Film festival weekend with more odd cars to spot
-8. Move-in day: tow a couch by e-bike
-9. A home game with a real scoreboard and a half time show
-10. More songs for the singing contest
+2. A ride down to the river, past the old mound and a famous house
+3. Lost blues records that add songs to the ride radio
+4. Film festival weekend with more odd cars to spot
+5. A home game with a real scoreboard and a half time show
+6. More songs for the singing contest
+7. Shops you can go inside
 
 ## Not planned
 - Feeding or petting the lions

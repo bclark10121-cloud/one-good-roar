@@ -7,6 +7,8 @@ extends SceneTree
 const View := preload("res://scripts/view/building_view.gd")
 const World := preload("res://scripts/sim/world.gd")
 const LANDMARKS := "res://scripts/view/landmarks.gd"
+const DOWNTOWN: Array[String] = ["res://scripts/view/downtown/shops.gd", "res://scripts/view/downtown/heroes.gd", "res://scripts/view/downtown/old_houses.gd",
+	"res://scripts/view/downtown/library.gd", "res://scripts/view/downtown/garage2_view.gd"]
 
 
 func _initialize() -> void:
@@ -29,6 +31,17 @@ func _run() -> void:
 	# the houses of Greek Row are drawn by greek_view.gd
 	for h: Dictionary in JSON.parse_string(FileAccess.get_file_as_string("res://tools/map/west.json")).houses:
 		alone.append(h.id)
+	# and downtown by its own views. Run bake_shops.gd first: the shops know their buildings from it
+	for name_: String in DOWNTOWN:
+		if ResourceLoader.exists(name_):
+			var town: Node3D = (load(name_) as GDScript).new()
+			root.add_child(town)
+			if name_.ends_with("heroes.gd") or name_.ends_with("shops.gd"):       # these two learn their ids while they build
+				town.call("build", world)
+			for id: String in town.call("replaces"):
+				if not alone.has(id):
+					alone.append(id)
+			town.queue_free()
 	var view: Node3D = View.new()
 	var rows: Array = view.make(world, alone)
 	if rows.is_empty():

@@ -11,7 +11,7 @@ const TerrainMesh := preload("res://scripts/view/terrain_mesh.gd")
 const StairsMesh := preload("res://scripts/view/stairs_mesh.gd")
 const DATA := "res://data/world/"
 const SOURCES: Array[String] = ["res://data/streets.json", DATA + "world.json", DATA + "height.bin", DATA + "surface.bin", DATA + "edges.bin",
-	DATA + "buildings.json", DATA + "walks.json", DATA + "stairs.json", DATA + "walls.json", DATA + "decks.json",
+	DATA + "buildings.json", DATA + "walks.json", DATA + "paint.json", DATA + "edges_town.bin", DATA + "stairs.json", DATA + "walls.json", DATA + "decks.json",
 	"res://scripts/view/terrain_mesh.gd", "res://scripts/view/stairs_mesh.gd", "res://tools/map/bake_ground.gd"]
 const LAWN_STEP := 2         ## meters a cell of the mowing map near the ride
 const LAWN_FAR := 4
@@ -41,7 +41,7 @@ func _initialize() -> void:
 	_read_homes()
 	var stairs: Array = _json(DATA + "stairs.json")
 	var net: TerrainMesh = TerrainMesh.new()
-	net.build(_world, _json(DATA + "walks.json"))
+	net.build(_world, _json(DATA + "walks.json"), _json(DATA + "paint.json"))
 	var done: Dictionary = {}
 	var tiles: Dictionary = {}               # Vector2i -> the rows of that 64 m chunk
 	var thin: Array = []
@@ -91,7 +91,18 @@ func _initialize() -> void:
 	var far: Array = _world.info.ground_far.box
 	var far_box: Vector4 = Vector4(far[0], far[1], far[2], far[3])
 	var pack: Resource = Resource.new()
-	pack.set_meta("lawn_near", _mowing(Vector4(near[0], near[1], near[2], near[3]), LAWN_STEP))
+	# the mowing map of campus stays as it was. Those of the towns are pasted round it
+	var core: Vector4 = Vector4(near[0], near[1], near[2], near[3])
+	var whole: Vector4 = core
+	for town: Dictionary in _world.info.get("towns", []):
+		var b: Array = town.ground_near.box
+		whole = Vector4(minf(whole.x, b[0]), minf(whole.y, b[1]), maxf(whole.z, b[2]), maxf(whole.w, b[3]))
+	var lawns: Image = Image.create(int(whole.z - whole.x) / LAWN_STEP, int(whole.w - whole.y) / LAWN_STEP, false, Image.FORMAT_R8)
+	for box: Vector4 in (_world.info.get("towns", []) as Array).map(func(t: Dictionary) -> Vector4: return Vector4(t.ground_near.box[0], t.ground_near.box[1], t.ground_near.box[2], t.ground_near.box[3])) + [core]:
+		var one: Image = _mowing(box, LAWN_STEP)
+		lawns.blit_rect(one, Rect2i(Vector2i.ZERO, one.get_size()), Vector2i(roundi((box.x - whole.x) / LAWN_STEP), roundi((box.y - whole.y) / LAWN_STEP)))
+	pack.set_meta("lawn_near", lawns)
+	pack.set_meta("lawn_box", whole)
 	pack.set_meta("lawn_far", _mowing(far_box, LAWN_FAR))
 	pack.set_meta("street", _streets(far_box))
 	pack.set_meta("meshes", _rows)
@@ -170,6 +181,8 @@ func _rims(steps: StairsMesh) -> void:
 			var out: Vector2 = (ends[0] + ends[1] - inner[a] - inner[b]).normalized()
 			var n: int = ceili(inner[a].distance_to(inner[b]) / RIM_STEP)
 			for k: int in n:
+				if _dug(ends[0].lerp(ends[1], (k + 0.5) / n)):        # the way in of a door that lies lower than the street
+					continue
 				var p: Array[Vector3] = []
 				for t: float in [float(k) / n, float(k + 1) / n]:
 					var o: Vector2 = ends[0].lerp(ends[1], t)
@@ -181,6 +194,16 @@ func _rims(steps: StairsMesh) -> void:
 				steps._quad(p[0], p[1], p[3], p[2], Vector3.UP, StairsMesh.STONE)
 				var low: Vector3 = Vector3.DOWN * RIM_DEEP
 				steps._quad(p[1], p[3], p[3] + low, p[1] + low, Vector3(out.x, 0.0, out.y), StairsMesh.STONE)
+
+
+func _dug(p: Vector2) -> bool:
+	for dig: Dictionary in _world.info.get("digs", []):
+		var line: PackedVector2Array = PackedVector2Array()
+		for q: Array in dig.corners:
+			line.append(Vector2(q[0], q[1]))
+		if World.within(p, line):
+			return true
+	return false
 
 
 func _nearest(line: PackedVector2Array, p: Vector2) -> Vector2:

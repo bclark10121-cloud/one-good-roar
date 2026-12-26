@@ -1,8 +1,9 @@
-"""Draws data/world/map_page.png, the visitor map of the map page, from data/world/ and data/landmarks/.
+"""Draws the sheets of the map page, campus and downtown, from data/world/ and data/landmarks/.
 
-    python tools/map/bake_map_page.py [out.png]
+    python tools/map/bake_map_page.py [campus or downtown] [out.png]        without a name: every sheet
 
-North is up and one meter is the same length everywhere. The box is `box` in data/map_page.json (world x0, z0, x1, z1).
+North is up and one meter is the same length everywhere, on both sheets too. The boxes and the names of the pictures are the
+`sheets` in data/map_page.json (world x0, z0, x1, z1).
 Halls stand up a little: each footprint is drawn again farther up the page as the roof, with its south walls between.
 Past the ride bounds the drawing fades into the paper, so the map has no hard edge.
 Map data (c) OpenStreetMap contributors, ODbL 1.0.
@@ -10,6 +11,7 @@ Map data (c) OpenStreetMap contributors, ODbL 1.0.
 import json
 import math
 import random
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,7 +21,7 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinat
 
 ROOT = Path(__file__).resolve().parents[2]
 W = ROOT / "data/world"
-OUT_W = 2320
+PX_A_METER = 2.32
 SS = 3                      # drawn this many times larger, then scaled down
 UP = 0.42                   # a meter of height is this many meters up the page
 SHADOW = (0.34, 0.24)       # shadow east and south, meters for each meter of height
@@ -43,6 +45,7 @@ WATER, FOAM = (134, 190, 214), (232, 246, 250)
 ROCK = (185, 173, 156)
 STONE = (246, 240, 225)
 PURPLE = (91, 46, 145)
+PARK_FOUNTAIN = (354.0, 464.0, 6.2)
 SHADE = np.array([0.70, 0.70, 0.78])
 
 
@@ -51,7 +54,9 @@ def js(path):
 
 
 cfg = js(ROOT / "data/map_page.json")
-X0, Z0, X1, Z1 = cfg["box"]
+sheet = next((s for s in cfg["sheets"] if s["id"] in sys.argv[1:2]), cfg["sheets"][0])
+X0, Z0, X1, Z1 = sheet["box"]
+OUT_W = round((X1 - X0) * PX_A_METER)
 PAPER = tuple(int(cfg["paper"][i:i + 2], 16) for i in (1, 3, 5))
 OUT_H = round(OUT_W * (Z1 - Z0) / (X1 - X0))
 K = OUT_W * SS / (X1 - X0)  # drawing px a meter
@@ -105,19 +110,19 @@ def distances():
     xs = (np.arange(SIZE[0], dtype=np.float32) + 0.5) / K + X0
     zs = (np.arange(SIZE[1], dtype=np.float32) + 0.5) / K + Z0
     out = []
-    near = Image.open(W / world["ground_near"]["file"])
-    far = Image.open(W / world["ground_far"]["file"])
-    nb, fb = world["ground_near"]["box"], world["ground_far"]["box"]
-    inside = ((xs > nb[0] + 1) & (xs < nb[2] - 1))[None, :] & ((zs > nb[1] + 1) & (zs < nb[3] - 1))[:, None]
+    maps = [(world["ground_far"], 24.0), (world["ground_near"], 8.0)] + [(t["ground_near"], 8.0) for t in world.get("towns", [])]
     for ch in (0, 1):
-        got = []
-        for im, box, span in ((near, nb, 8.0), (far, fb, 24.0)):
+        best = None
+        for m, span in maps:                     # the exact maps win where they are
+            im, box = Image.open(W / m["file"]), m["box"]
             a = np.asarray(im)[..., ch].astype(np.float32) / 255.0
             u = (xs - box[0]) / (box[2] - box[0]) * a.shape[1] - 0.5
             v = (zs - box[1]) / (box[3] - box[1]) * a.shape[0] - 0.5
             vv, uu = np.meshgrid(v, u, indexing="ij")
-            got.append((map_coordinates(a, [vv, uu], order=1, mode="nearest") - 0.5) * span)
-        out.append(np.where(inside, got[0], got[1]))
+            got = (map_coordinates(a, [vv, uu], order=1, mode="nearest") - 0.5) * span
+            inside = ((xs > box[0] + 1) & (xs < box[2] - 1))[None, :] & ((zs > box[1] + 1) & (zs < box[3] - 1))[:, None]
+            best = got if best is None else np.where(inside, got, best)
+        out.append(best)
     return out
 
 
@@ -199,6 +204,12 @@ def ground():
 
     put(img, WALK_LINE, ((walk + 0.34) * K + 0.5) * (road < 0.1))
     put(img, WALK, walk * K + 0.5)
+    if world.get("old_town"):                    # the brick walks of the nine blocks, and the brown ones of the park
+        old = mask_of([world["old_town"]])
+        od = ImageDraw.Draw(old)
+        for x, z, r in world["floors"]:
+            disc(od, x, z, r, 255)
+        put(img, PLAZA, (walk * K + 0.5) * (np.asarray(old) / 255.0))
     return img
 
 
@@ -213,6 +224,10 @@ def flat_things(d):
         for i in range(24):
             a = i * math.tau / 24
             line(d, [[x + math.cos(a) * r * 0.66, z + math.sin(a) * r * 0.66], [x + math.cos(a) * r, z + math.sin(a) * r]], PLAZA2, 0.25)
+    street = ROOT / "data/downtown_street.json"
+    for p in js(street)["rows"]["paws"] if street.exists() else []:
+        if seen(*p[:2]):
+            paw(d, *p[:3])
     for w_ in js(W / "walls.json"):
         if seen(*w_["line"][0]) and w_["kind"] != "fence":
             line(d, w_["line"], STAIR_LINE, 0.75)
@@ -246,6 +261,14 @@ def flat_things(d):
             for i in range(n):
                 f, g = (i + 0.2) / n, (i + 0.74) / n
                 line(d, [[x0 + (x1 - x0) * f, z0 + (z1 - z0) * f], [x0 + (x1 - x0) * g, z0 + (z1 - z0) * g]], MAIN_DASH, 0.55, caps=False)
+
+
+def paw(d, x, z, yaw):
+    """A print of paint day, a little larger than it is."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    for color, more in ((STONE, 0.45), (PURPLE, 0.0)):
+        for u, v, r in ((0, -0.6, 1.1), (-1.5, 0.8, 0.5), (-0.55, 1.45, 0.55), (0.55, 1.45, 0.55), (1.5, 0.8, 0.5)):
+            disc(d, x + c * u + s * v, z - s * u + c * v, r + more, color)
 
 
 def disc(d, x, z, r, color, squash=1.0, up=0.0):
@@ -506,27 +529,35 @@ def shadows(img, halls, trees):
 
 
 def main():
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else W / "map_page.png"
+    if len(sys.argv) < 2:
+        for each in cfg["sheets"]:
+            subprocess.run([sys.executable, "-B", __file__, each["id"]], check=True)
+        return
+    out = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / sheet["picture"].removeprefix("res://")
+    campus = sheet["id"] == "campus"
     skip = {"george_h_carroll_lion_habitat", "david_b_carroll_observatory", "steven_carroll_observatory", "memorial_amphitheater"}
     halls = [b for b in js(W / "buildings.json") if b["id"] not in skip and any(seen(*q) for q in b["shape"])]
     tower, _, board = js(ROOT / "tools/map/west.json")["stadium"]["casters"]
-    halls += [dict(b, tone="campus", roof="flat") for b in (tower, board)]
+    halls += [dict(b, tone="campus", roof="flat") for b in (tower, board)] if campus else []
     trees = [t for t in js(W / "props.json")["trees"] if seen(t[0], t[1])]
 
     img = ground()
     im = Image.fromarray(img.astype(np.uint8))
     flat_things(ImageDraw.Draw(im))
-    stadium_floor(ImageDraw.Draw(im))
+    if campus:
+        stadium_floor(ImageDraw.Draw(im))
     img = np.asarray(im).astype(np.float32)
     shadows(img, halls, trees)
     im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
     d = ImageDraw.Draw(im)
     for x, z, r in world["water"]:
         fountain(d, x, z, r)
+    if not campus:
+        fountain(d, *PARK_FOUNTAIN)
 
     row = [(sum(q[1] for q in b["shape"]) / len(b["shape"]) * 0.5 + max(q[1] for q in b["shape"]) * 0.5, 0, b) for b in halls]
     row += [(t[1] + 1.0, 1, t) for t in trees]
-    row += [(-127.0, 2, None), (-62.0, 3, None), (8.0, 4, None)]
+    row += [(-127.0, 2, None), (-62.0, 3, None), (8.0, 4, None)] if campus else []
     for _, what, one in sorted(row, key=lambda r: (r[0], r[1])):
         if what == 0:
             hall(im, one)

@@ -52,7 +52,22 @@ WALKS = _gate("plaza", 16.0, 22.0, 4) + _gate("south", 36.0, 9.0, 2) + [
     ("walk", 2.0, [(-500.66, 291.11), (-456.5, 291.0)]),
     ("walk", 2.0, [(-484.8, 251.9), (-486.6, 262.0), (-492.5, 280.0), (-500.66, 291.11)]),
 ]
-FELLED = [(-560.8, 311.4)]                  # an oak that hid the front of a house on Greek Row
+# the baseball field (0.9.0): home plate, the way to third and to first. Its pad is level, so the lines and the dirt lie flat. The same numbers as data/ball_park.json
+BALL = json.load(open(Path(__file__).resolve().parent.parent.parent / "data" / "ball_park.json", encoding="utf8"))
+
+
+def ball(a, b):
+    """a meters along the third base line and b meters along the first base line, as world x, z."""
+    h, u, v = BALL["home"], BALL["third"], BALL["first"]
+    return (round(h[0] + u[0] * a + v[0] * b, 2), round(h[1] + u[1] * a + v[1] * b, 2))
+
+
+BALL_PAD = [ball(*p) for p in BALL["pad"]["shape"]]
+LOBES += [BALL_PAD, BALL["way_in"]]       # the field, and the way to it from Parking Lot P round the west of the stadium
+FELLED = [(-560.8, 311.4),                  # an oak that hid the front of a house on Greek Row
+          (-646.2, -311.2), (-655.9, -294.4), (-651.8, -245.0), (-576.0, -208.0),      # on the baseball field, its bank and the way in
+          (-398.6, 59.6), (-405.9, 42.7),                                              # at the greenhouse
+          (-197.7, -126.8)]                                                            # in front of the glass of Harrison Hall
 TREES = 26
 LAWN_TREES = [(-520.5, 272.5, 0, 1.0), (-527.0, 290.0, 0, 1.1), (-517.0, 304.5, 2, 0.75), (-508.0, 325.0, 0, 1.05), (-487.5, 318.0, 1, 0.9), (-470.5, 300.5, 0, 1.0), (-474.0, 276.0, 0, 0.95)]
 

@@ -46,7 +46,7 @@ SHADE_SLIDE = 0.34                             # a shadow slides this share of t
 LIFT = 0.06                                    # walks and brick sit this far above the lawn
 FLOOR, FLOOR_ADD = 3.7, 1.2
 NEAR_RANGE, FAR_RANGE = 1.28, 12.0             # the same as map_range in shaders/ground.gdshader: 1 cm a step near, 9 cm far
-NEAR = (-638.0, -436.0, 264.0, 400.0)          # the near map
+NEAR = (-682.0, -436.0, 264.0, 400.0)          # the near map
 NEAR_PX = 0.34375
 EDGE_STEP, EDGE_UNIT = 0.5, 0.02
 # the Computing and Mathematics Building as rebuilt in 2025 (briefs/0.2.0/H5_MAP.md). Rides pass under its canopy and into the court
@@ -139,6 +139,7 @@ class Bake:
         self.make_bounds()
         self.stadium_pad()
         self.town_pads()
+        self.ball_pad()
         self.make_decks()
         self.make_stairs()
         self.carve()
@@ -468,11 +469,11 @@ class Bake:
         self.old_sd = self.bounds_grid(self.grow(ring, LOBES))      # the ride of 0.1 to 0.5
         north = [self.chain(*s) for s in NORTH_STREETS] + NORTH_ENDS
         self.north_sd = self.bounds_grid(self.grow(ring, LOBES + [NORTH_LOBE], north))      # the ride of 0.6
-        self.b_sd = self.bounds_grid(self.grow(ring, LOBES + [NORTH_LOBE] + west.LOBES + [self.wider(west.OUTLINE, west.OUT_GROW)], north + [self.chain(*s) for s in west.STREETS], (-640.0, -470.0, 300.0, 440.0)))
+        self.b_sd = self.bounds_grid(self.grow(ring, LOBES + [NORTH_LOBE] + west.LOBES + [self.wider(west.OUTLINE, west.OUT_GROW)], north + [self.chain(*s) for s in west.STREETS], (-700.0, -470.0, 300.0, 440.0)))
         self.west_sd = self.b_sd                                    # the ride of 0.7
         self.west_bounds = self.bounds
         self.b_sd = self.bounds_grid(self.grow(ring, LOBES + [NORTH_LOBE] + west.LOBES + [self.wider(west.OUTLINE, west.OUT_GROW)] + downtown.LOBES,
-                                               north + [self.chain(*s) for s in west.STREETS + downtown.STREETS], (-640.0, -470.0, 660.0, 960.0)))
+                                               north + [self.chain(*s) for s in west.STREETS + downtown.STREETS], (-700.0, -470.0, 660.0, 960.0)))
 
     def bounds_grid(self, ring):
         b = Mask(BOX, 1.0)
@@ -633,6 +634,17 @@ class Bake:
             d = np.hypot(self.X - x, self.Z - z)
             k = np.clip((r + 3.6 - d) / 2.2, 0, 1)
             self.H += (self.y((x, z)) - self.H) * k * k * (3 - 2 * k)
+
+    def ball_pad(self):
+        """Level ground under the baseball field (0.9.0). The ground at the stadium's wall stays as it is."""
+        s = west.BALL["pad"]
+        d, wall = (Field((BOX[0] - 1, BOX[1] - 1, BOX[2] + 1, BOX[3] + 1), self.nx, self.nz, 20.0) for _ in range(2))
+        d.poly(west.BALL_PAD)
+        wall.poly(west.OUTLINE)
+        t = np.clip((-d.d - s["level"]) / (s["blend"] - s["level"]), 0, 1)
+        k = (1 - t * t * (3 - 2 * t)) * np.clip((-wall.d - 1.0) / 4.0, 0, 1)
+        self.notes.append(f"baseball pad: biggest cut {((self.H - s['y']) * k).max():.2f} m, biggest fill {((s['y'] - self.H) * k).max():.2f} m")
+        self.H += (s["y"] - self.H) * k
 
     def pit_floor(self):
         """The ground inside the parking deck: well under its first floor and under all the ground round it, or a low look finds the gap."""

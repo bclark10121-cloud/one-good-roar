@@ -514,6 +514,34 @@ def stadium_floor(d):
     line(d, s["outline"], INK, 0.9, closed=True)
 
 
+def ball_field(d):
+    """The baseball field (0.9.0): the turf, the brown track and infield, the lines and the bases. And the greenhouse, a glass roof."""
+    b = js(ROOT / "data/ball_park.json")
+    at = lambda q: [b["home"][k] + b["third"][k] * q[0] + b["first"][k] * q[1] for k in (0, 1)]
+    shape = lambda pts, fill: d.polygon([px(at(q)) for q in pts], fill=fill)
+    dirt, far = (166, 122, 96), 27.43
+    shape(b["turf"], dirt)
+    mid = [sum(q[k] for q in b["turf"]) / len(b["turf"]) for k in (0, 1)]
+    shape([[mid[k] + (q[k] - mid[k]) * 0.93 for k in (0, 1)] for q in b["turf"]], GRASS)
+    arc = [[13.0 + 28.9 * math.cos(a), 13.0 + 28.9 * math.sin(a)] for a in (math.radians(g) for g in range(-28, 119, 6))]
+    shape([[-3.0, -3.0], [32.0, -3.0]] + arc + [[-3.0, 32.0]], dirt)
+    shape([[3.4, 3.4], [far - 3.4, 3.4], [far - 3.4, far - 3.4], [3.4, far - 3.4]], GRASS2)
+    disc(d, *at([13.04, 13.04]), 2.7, dirt)
+    line(d, [at([76, 0]), at([0, 0]), at([0, 74])], STONE, 0.6, caps=False)
+    for q in ([0, 0], [far, 0], [far, far], [0, far]):
+        disc(d, *at(q), 1.0, STONE)
+    line(d, [at(q) for q in b["turf"]], INK, 0.7, closed=True)
+    g = js(ROOT / "data/greenhouse.json")
+    a, s = g["along"], (g["along"][1], -g["along"][0])
+    box = lambda u0, u1: [[g["at"][k] + a[k] * u + s[k] * v for k in (0, 1)] for u, v in ((u0, -g["half"]), (u1, -g["half"]), (u1, g["half"]), (u0, g["half"]))]
+    d.polygon([px(q, 2.0) for q in box(*g["glass"])], fill=(120, 142, 150))
+    d.polygon([px(q, 2.0) for q in box(*g["room"])], fill=TAN)
+    for k in range(0, 7):
+        u = g["glass"][0] + (g["glass"][1] - g["glass"][0]) * k / 6
+        line(d, [[g["at"][i] + a[i] * u + s[i] * v for i in (0, 1)] for v in (-g["half"], g["half"])], STONE, 0.3, up=2.0, caps=False)
+    line(d, box(g["glass"][0], g["room"][1]), INK, 0.6, up=2.0, closed=True)
+
+
 def shadows(img, halls, trees):
     m = Image.new("L", SIZE, 0)
     d = ImageDraw.Draw(m)
@@ -546,6 +574,7 @@ def main():
     flat_things(ImageDraw.Draw(im))
     if campus:
         stadium_floor(ImageDraw.Draw(im))
+        ball_field(ImageDraw.Draw(im))
     img = np.asarray(im).astype(np.float32)
     shadows(img, halls, trees)
     im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))

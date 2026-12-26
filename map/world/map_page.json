@@ -2,7 +2,7 @@
 	"v": 1,
 	"credit": "(c) OpenStreetMap contributors",
 	"sheets": [
-		{"id": "campus", "name": "Campus", "whole": "Whole campus", "picture": "res://data/world/map_page.png", "box": [-660.0, -456.0, 340.0, 410.0]},
+		{"id": "campus", "name": "Campus", "whole": "Whole campus", "picture": "res://data/world/map_page.png", "box": [-690.0, -456.0, 340.0, 410.0]},
 		{"id": "downtown", "name": "Downtown", "whole": "Whole town", "picture": "res://data/world/map_page_town.png", "box": [-135.0, 40.0, 645.0, 936.0]}
 	],
 	"paper": "#F4E8C8",

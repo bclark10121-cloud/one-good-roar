@@ -122,6 +122,8 @@ def not_west(p, gap=0.0):
     """Why no tree, bench or lamp may stand at p in the west, or None."""
     if any(math.dist(p, q) < 0.5 for q in west.FELLED):
         return "felled"
+    if inside(p, west.BALL_PAD) or inside(p, west.BALL["way_in"]):
+        return "ball park"
     ring = west.OUTLINE + west.OUTLINE[:1]
     if inside(p, west.OUTLINE) or line_near(p, ring)[0] < west.OUT_FREE + 1.0:
         return "stadium"
@@ -313,6 +315,7 @@ def make_props(b):
         trees.remove(q)
         b.notes.append(f"tree taken off new paving in the west at {q[:2]}")
     trees += west_trees(b, trees, benches + lamps + racks + markers, dist(walk3 | road3 | sb3 | solid3 | hard), paved, at)
+    trees = [t for t in trees if not any(math.dist(t[:2], q) < 0.3 for q in west.FELLED)]      # one of them stands on older ground
     town_props(b, dict(trees=trees, benches=benches, lamps=lamps, racks=racks, markers=markers), box, dist, at)
     return dict(trees=trees, benches=benches, lamps=lamps, racks=racks, markers=markers, solid=SOLID)
 

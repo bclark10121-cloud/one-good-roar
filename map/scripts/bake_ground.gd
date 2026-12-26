@@ -84,6 +84,7 @@ func _initialize() -> void:
 	steps.streets = (_json("res://data/streets.json") as Dictionary).streets
 	steps.build(_world, stairs, _json(DATA + "walls.json"), _json(DATA + "decks.json"), [HABITAT])
 	_rims(steps)
+	_bends(steps, stairs)
 	for kind: String in steps.kinds:
 		for key: Vector2i in steps.kinds[kind]:
 			_mesh(kind, steps.arrays(steps.kinds[kind][key]))
@@ -164,6 +165,39 @@ func _blocks(net: TerrainMesh, tiles: Dictionary) -> bool:
 					push_error("bake_ground: the block at %s has to start %.0f m out or more" % [block.box, reach + WorldView.BLOCK_SLACK])
 					return false
 	return true
+
+
+## Where two flights meet in a bend, the lawn is cut in a round corner that neither of them fills. A stone landing does (0.9.0).
+func _bends(steps: StairsMesh, stairs: Array) -> void:
+	for i: int in stairs.size():
+		for j: int in range(i + 1, stairs.size()):
+			for one: Array in [["a", "b"], ["b", "a"]]:
+				for two: Array in [["a", "b"], ["b", "a"]]:
+					var s: Dictionary = stairs[i]
+					var t: Dictionary = stairs[j]
+					var at: Vector2 = Vector2(s[one[0]][0], s[one[0]][1])
+					if at.distance_to(Vector2(t[two[0]][0], t[two[0]][1])) > 0.05:
+						continue
+					var a: Vector2 = (Vector2(s[one[1]][0], s[one[1]][1]) - at).normalized()
+					var b: Vector2 = (Vector2(t[two[1]][0], t[two[1]][1]) - at).normalized()
+					if a.dot(b) < -0.97:        # nearly straight on
+						continue
+					var from: Vector2 = a.orthogonal() * (-1.0 if a.orthogonal().dot(b) > 0.0 else 1.0)
+					var to: Vector2 = b.orthogonal() * (-1.0 if b.orthogonal().dot(a) > 0.0 else 1.0)
+					var far: float = maxf(s.width, t.width) * 0.5 + 0.14
+					var y: float = minf(s["y" + one[0]], t["y" + two[0]]) - 0.015
+					var mid: Vector3 = Vector3(at.x, y, at.y)
+					var rim: Array[Vector3] = []
+					for k: int in 9:
+						var p: Vector2 = at + from.rotated(from.angle_to(to) * k / 8.0) * far
+						rim.append(Vector3(p.x, y, p.y))
+					steps._at(at, "steps")
+					for k: int in 4:
+						steps._quad(mid, rim[k * 2], rim[k * 2 + 1], rim[k * 2 + 2], Vector3.UP, StairsMesh.TREAD)
+					for k: int in 8:
+						var low: Vector3 = Vector3.DOWN * 0.35
+						var way: Vector3 = (rim[k] + rim[k + 1]) * 0.5 - mid
+						steps._quad(rim[k], rim[k + 1], rim[k + 1] + low, rim[k] + low, way, StairsMesh.TREAD)
 
 
 ## A stone rim round a building with walls of its own: from the edge of the cut lawn to its outline, as high as the ground.

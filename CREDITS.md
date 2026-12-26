@@ -23,6 +23,10 @@ The artist does not endorse this game.
 
 - Graduation: the slow tune of "Pomp and Circumstance March No. 1" by Edward Elgar, 1901. Public domain. Played by this game's own bells in code (`tools/make_graduation.py`). No recording and no modern arrangement was used.
 
+## Stars
+
+- Star positions and brightness: d3-celestial by Olaf Frohn (https://github.com/ofrohn/d3-celestial), BSD 3-Clause, from the Extended Hipparcos Compilation (Anderson and Francis, 2012). The notice is in `data/BSD-d3-celestial.txt`. Line art is our own.
+
 ## Font
 
 - Limelight by Sorkin Type Co. SIL Open Font License 1.1. The licence text is in `fonts/OFL-limelight.txt`.
@@ -42,6 +46,7 @@ The painted shop signs downtown (`art/downtown/shop_signs.png`) use these too. O
 - The start screen drawn in code.
 - The two pictures of the opening story made with Google's Gemini image model.
 - Icon picture and look sketches made with Google's Gemini image model. The icon was then resized and its ground settled to one color. The one color icon is cut from the same picture.
+- The tunes somebody practices in the Music Building (`tools/make_practice.py`), the sounds of the baseball field (`tools/make_field_sounds.py`) and the crickets of the night (`tools/make_night_sounds.py`). Our own, made in code.
 
 ## Tools
 

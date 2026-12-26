@@ -1,6 +1,7 @@
 # One Good Roar: backlog
 
 ## Out now
+- 0.9.0 The whole campus: 19 more buildings in full detail, the ball park with timed bases, a star show in the planetarium, evening and night with 565 lights, postcards of your own rides, a greenhouse, courts and 12 more true stories
 - 0.8.0 Downtown: Court Street with 176 shop fronts, the theatre, the post office, an alley and a street under lights, big purple paw prints on the roads, Wilson Park with its fountain, a second parking deck, an ice cream shop, 17 more true stories, 12 new finds and a Renaissance fair with a joust
 - 0.7.0 Game day: the new stadium to ride in and up to the top, a marching band of eight that falls in behind you, late for class, hot coffee in finals week, the parking hunt and Greek Row with five made up houses, recruitment week and a singing contest
 - 0.6.0 The lions and much more: Leo and Una in their yard, Leo's roar at graduation, two students in lion suits, a storybook opening, 34 true landmark stories, the e-bike and the e-skateboard, a parking deck you ride inside, dorm rooms, three food stops, five people, four seasons and an eagle
@@ -11,12 +12,10 @@
 - 0.1.0 The first ride: the campus core, the e-scooter and the start screen
 
 ## Next, in order
-1. The rest of the campus halls in full detail, the ball park and a star show in the planetarium
-2. Evening and night rides
-3. Postcards of your own rides
-4. Tricks and ramps, runs against your own ghost, move-in day with a couch in tow and a ride that shows you around by itself
-5. A smoother ride on phones and tilt to steer
-6. The old stadium north of downtown
+1. Tricks and ramps, runs against your own ghost, move-in day with a couch in tow and a ride that shows you around by itself
+2. A smoother ride on phones and tilt to steer
+3. The last five plain buildings: Hawthorne, Covington and LaGrange Halls, the Recreation Center and the Mane Market
+4. The old stadium north of downtown
 
 ## Ideas to choose from
 1. A First Friday evening downtown with the street closed to cars

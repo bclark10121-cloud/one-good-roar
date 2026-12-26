@@ -29,8 +29,9 @@ The artist does not endorse this game.
 
 ## Made for this game
 
-- Sound effects made in code with `tools/make_sounds.py`.
+- Sound effects made in code with the `make_*.py` scripts in `tools/`. That covers the bells, the rides, the squirrels, the lions, the eagle, the food stops, the people, the parking deck and the wind of the seasons.
 - The start screen drawn in code.
+- The two pictures of the opening story made with Google's Gemini image model.
 - Icon picture and look sketches made with Google's Gemini image model. The icon was then resized and its ground settled to one color. The one color icon is cut from the same picture.
 
 ## Tools

@@ -17,6 +17,11 @@ const LAWN_STEP := 2         ## meters a cell of the mowing map near the ride
 const LAWN_FAR := 4
 const STREET_STEP := 4.0
 const STREET_REACH := 16.0
+const RIM_UP := 0.07         ## as high as a walk
+const RIM_IN := 0.05         ## the rim runs this far under the walls
+const RIM_OVER := 0.05       ## and this far over the lawn
+const RIM_DEEP := 0.5
+const RIM_STEP := 1.0
 const HABITAT := Vector3(82.0, -4.0, 25.0)   ## its tall fence is drawn by the lion habitat
 
 var _world: World
@@ -61,6 +66,7 @@ func _initialize() -> void:
 	steps.shade_at = _shade_at
 	steps.streets = (_json("res://data/streets.json") as Dictionary).streets
 	steps.build(_world, stairs, _json(DATA + "walls.json"), _json(DATA + "decks.json"), [HABITAT])
+	_rims(steps)
 	for kind: String in steps.kinds:
 		for key: Vector2i in steps.kinds[kind]:
 			_mesh(kind, steps.arrays(steps.kinds[kind][key]))
@@ -83,6 +89,42 @@ func _initialize() -> void:
 	print("meshes and triangles by kind ", sum)
 	print("BAKE ground %s, %d KB, %.1f s" % ["ok" if err == OK else "FAILED " + error_string(err), FileAccess.get_file_as_bytes(WorldView.PACK).size() / 1024, (Time.get_ticks_msec() - t) / 1000.0])
 	quit(0 if err == OK else 1)
+
+
+## A stone rim round a building with walls of its own: from the edge of the cut lawn to its outline, as high as the ground.
+func _rims(steps: StairsMesh) -> void:
+	for row: Dictionary in _world.info.get("pits", []):
+		var line: PackedVector2Array = PackedVector2Array()
+		for q: Array in row.corners:
+			line.append(Vector2(q[0], q[1]))
+		var inner: PackedVector2Array = TerrainMesh.grown(line, -RIM_IN)
+		var outer: PackedVector2Array = TerrainMesh.grown(line, TerrainMesh.PIT_GROW + RIM_OVER)
+		for a: int in inner.size():
+			# the corners of the two outlines, matched by nearness
+			var b: int = (a + 1) % inner.size()
+			var ends: Array[Vector2] = [_nearest(outer, inner[a]), _nearest(outer, inner[b])]
+			var out: Vector2 = (ends[0] + ends[1] - inner[a] - inner[b]).normalized()
+			var n: int = ceili(inner[a].distance_to(inner[b]) / RIM_STEP)
+			for k: int in n:
+				var p: Array[Vector3] = []
+				for t: float in [float(k) / n, float(k + 1) / n]:
+					var o: Vector2 = ends[0].lerp(ends[1], t)
+					var i: Vector2 = inner[a].lerp(inner[b], t)
+					var y: float = _world.bare(o) + RIM_UP
+					p.append(Vector3(i.x, y, i.y))
+					p.append(Vector3(o.x, y, o.y))
+				steps._at(ends[0].lerp(ends[1], (k + 0.5) / n), "walls")
+				steps._quad(p[0], p[1], p[3], p[2], Vector3.UP, StairsMesh.STONE)
+				var low: Vector3 = Vector3.DOWN * RIM_DEEP
+				steps._quad(p[1], p[3], p[3] + low, p[1] + low, Vector3(out.x, 0.0, out.y), StairsMesh.STONE)
+
+
+func _nearest(line: PackedVector2Array, p: Vector2) -> Vector2:
+	var best: Vector2 = line[0]
+	for q: Vector2 in line:
+		if q.distance_squared_to(p) < best.distance_squared_to(p):
+			best = q
+	return best
 
 
 func _mesh(kind: String, arrays: Array) -> void:

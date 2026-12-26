@@ -2,7 +2,7 @@
 	"v": 1,
 	"picture": "res://data/world/map_page.png",
 	"credit": "(c) OpenStreetMap contributors",
-	"box": [-540.0, -278.0, 340.0, 374.0],
+	"box": [-600.0, -456.0, 340.0, 374.0],
 	"paper": "#F4E8C8",
 	"near": 1.0,
 	"whole_margin": 14.0,
@@ -17,6 +17,7 @@
 	"name_px": 20,
 	"area_px": 22,
 	"name_gap": 6.0,
+	"area_gaps": [0.0, 34.0, 60.0],
 	"side": 268.0,
 	"areas": {
 		"plaza": [47.0, 27.0, "harrison_plaza"],

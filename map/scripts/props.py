@@ -1,5 +1,5 @@
 """Trees, benches, racks, lamps, markers and place names for bake_world.py."""
-import math, re
+import math, random, re
 import numpy as np
 from scipy import ndimage as ndi
 from geo import Mask, length, line_near, resample, yaw_of
@@ -36,6 +36,29 @@ def in_front(p, long):
     return False
 
 
+# 0.6.0, the ground to the north
+NEW_BENCHES = [(-293.8, -153.3, 0.556), (-285.3, -158.5, 0.556)]     # on the patio behind LaGrange Hall, their backs to the hill
+TREES_NORTH = 46
+HALL_GAP = 5.0                          # and trees this far from a hall that came later
+NORTH_OPEN = [(-269, -121, 11), (-290, -160, 15), (-190, -243, 13)]      # the front and the patio of LaGrange Hall, the north door of the deck
+
+
+def more_trees(b, trees, small, free, at):
+    """More trees for the ground that opened in 0.6.0. They have their own dice, so no older tree moves."""
+    rng, out, tries = random.Random(606), [], 0
+    while len(out) < TREES_NORTH and tries < 60000:
+        tries += 1
+        p = (rng.uniform(-476, -110), rng.uniform(-432, -100))
+        if not b.in_bounds(p, 1.5) or b.at_grid(b.old_sd, p) > -1.5 or at(free, p) < 4.2 or any(math.dist(p, c[:2]) < c[2] for c in NORTH_OPEN):
+            continue
+        if any(math.dist(p, t[:2]) < 9.5 for t in trees + out) or any(math.dist(p, q[:2]) < 3 for q in small):
+            continue
+        kind = rng.choices((0, 1, 2), (6, 2, 2))[0]
+        out.append([round(p[0], 1), round(p[1], 1), kind, round(rng.uniform(0.6, 0.85) if kind == 2 else rng.uniform(0.85, 1.25), 2)])
+    b.notes.append(f"trees added to the ground in the north: {len(out)}")
+    return out
+
+
 def make_props(b):
     import bake_world as bw
     box = bw.BOX
@@ -58,7 +81,8 @@ def make_props(b):
     hard = solid | m.arr()
     homes = Mask(box, PX)
     for h in b.buildings:
-        homes.poly(b.old_shape.get(h["id"], h["shape"]))
+        if h["id"] not in b.new_homes:
+            homes.poly(b.old_shape.get(h["id"], h["shape"]))
 
     def dist(mask):
         return ndi.distance_transform_edt(~mask).astype(np.float32) * PX
@@ -179,6 +203,8 @@ def make_props(b):
     new = dist((walk2 | road2 | sb2 | solid2) & ~(walk | road | sb | solid))
     was, kept = len(kept), [t for t in kept if at(new, t) >= 1.6 and not any(math.dist(t[:2], q) < 0.3 for q in FELLED)]
     b.notes.append(f"trees taken out of the new walks and lawn: {was - len(kept)}")
+    halls = [h["shape"] + h["shape"][:1] for h in b.buildings if h["id"] in b.new_homes]
+    kept = [t for t in kept if all(line_near(t[:2], s)[0] > HALL_GAP for s in halls)]
     for name, rows in (("benches", benches), ("lamps", lamps), ("racks", racks), ("markers", markers)):
         for q in [q for q in rows if at(new, q) < 0.5]:
             rows.remove(q)
@@ -195,7 +221,24 @@ def make_props(b):
         assert len(benches) == was - 1, q
         b.notes.append(f"bench taken out at {q}")
     trees = kept
+    trees += more_trees(b, trees, benches + lamps + racks + markers, dist(walk2 | road2 | sb2 | solid2 | hard), at)
+    benches += [list(p) for p in NEW_BENCHES]
     return dict(trees=trees, benches=benches, lamps=lamps, racks=racks, markers=markers, solid=SOLID)
+
+
+# The sights of 0.6.0: id, name, x, z, r. The names are the ones on the school's own map. They stand where data/landmarks/ puts them.
+SIGHTS = [
+    ("fountain_luckey_crocker", "Dr. Luckey Crocker Fountain", 51.2, -19.5, 9),
+    ("pride_of_lions", "Pride of Lions Sculpture", 51, -62, 9),
+    ("victory_flame", "Victory Flame", -36, -24.2, 7),
+    ("carroll_statue", "George H. Carroll Statue", 66.3, 7.9, 5),
+    ("street_clock", "Opler Street Clock", -215, -122, 10),
+    ("keenum_sundial", "Joe Keenum Sundial", 64, -110, 7),
+    ("huckaba_sundial", "Dr. Huckaba Sundial", 57, 79, 4),
+    ("alumni_garden", "Alumni Garden", 57.8, 82.5, 10),
+    ("holshouser_garden", "Joy Holshouser Memorial Garden", 51.5, 55.5, 8),
+    ("wilbanks_garden", "Wilbanks Memorial Garden", -80.5, -38, 9),
+]
 
 
 def make_places(b):
@@ -209,14 +252,15 @@ def make_places(b):
             out.append(dict(id=i, name=name, x=round(x, 1), z=round(z, 1), r=round(r)))
     # shorter or newer names, from research 01
     better = {"Guillot University Center (GUC)": "Guillot University Center", "Powers Hall (International Student Services)": "Powers Hall",
-              "The Commons": "Wendell W. Gunn University Commons", "Flowers Hall": "CB&S Bank Arena"}
-    keep = {"The Commons": "gunn_university_commons"}      # saves hold these ids, so a new name never changes one
+              "The Commons": "Wendell W. Gunn University Commons", "Flowers Hall": "CB&S Bank Arena",
+              "Bennett Infirmary": "Human Performance Lab"}
+    keep = {"The Commons": "gunn_university_commons", "Burford Science and Technology": "science_building", "Leo's Stone Lodge": "stone_lodge", "Parking Deck": "parking_garage", "Bennett Infirmary": "bennett_infirmary"}      # saves hold these ids, so a new name never changes one
     add("Harrison Plaza", 47, 27, 20)
     add("Crocker Fountain", 0, 0, 12)
     add("Smith Bell Tower", 45.5, -128.5, 14)
     add(bw.HABITAT, 82, -4, 24)
     for h in b.buildings:
-        if h["name"] and (h["tone"] == "campus" or h["kind"] == "church" or h["name"] in ("Parking Garage", "Pope's Tavern Museum")):
+        if h["name"] and (h["tone"] == "campus" or h["kind"] == "church" or h["name"] in ("Parking Deck", "Pope's Tavern Museum")):
             xs, zs = [p[0] for p in h["shape"]], [p[1] for p in h["shape"]]
             add(better.get(h["name"], h["name"]), (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2, math.hypot(max(xs) - min(xs), max(zs) - min(zs)) / 2 + 6, keep.get(h["name"]))
     streets = {}
@@ -230,4 +274,6 @@ def make_places(b):
             c = (sum(p[0] for p in near) / len(near), sum(p[1] for p in near) / len(near))
             c = min(near, key=lambda p: math.dist(p, c))
             add(n, c[0], c[1], 18)
+    for i, n, x, z, r in SIGHTS:
+        add(n, x, z, r, i)
     return out

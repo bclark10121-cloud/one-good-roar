@@ -33,12 +33,19 @@ WATER = [(47.0, 27.0, 7.0), (0.0, 0.0, 2.5)]   # fountain basins
 BOUND_PUSH = 12.0
 # the ride also reaches the halls just outside the ring of streets: Coby Hall and the Science Building
 LOBES = [[(-62, 262), (-62, 338), (-30, 347), (22, 347), (30, 326), (22, 262)], [(-296, -60), (-296, 62), (-352, 74), (-421, 44), (-421, 8), (-352, -60)]]
+# the ground north of Circular Road: the dorms, the recreation center and the parking deck. These streets are in, 12 m past their middle
+NORTH_STREETS = [("North Pine Street", (-343.2, -143.6), (-457, -370)), ("Olive Street", (-278, -257), (-323, -348)), ("West Hawthorne Street", (-323, -348), (-228, -399)),
+                 ("Willingham Road", (-228, -399), (-113, -235))]
+NORTH_ENDS = [[(-323.0, -347.6), (-359.0, -416.0)], [(-457.0, -370.0), (-463.0, -383.0)]]     # and these stretches of Olive and Pine Street, up to behind Mattielou Hall
+NORTH_LOBE = [(-349, -80), (-343, -144), (-420, -293), (-457, -370), (-463, -393), (-450, -396), (-386, -429.5), (-372, -427), (-359, -416), (-323, -348), (-228, -399), (-185, -308),
+              (-149, -251), (-113, -235), (-169, -190), (-235, -139), (-287, -105)]
 WALL_GAP = 1.5
 SHADE_SLIDE = 0.34                             # a shadow slides this share of the height of a tree to the east and the south
 LIFT = 0.06                                    # walks and brick sit this far above the lawn
 FLOOR, FLOOR_ADD = 3.7, 1.2
 NEAR_RANGE, FAR_RANGE = 1.28, 12.0             # the same as map_range in shaders/ground.gdshader: 1 cm a step near, 9 cm far
-NEAR_SIDE = 704.0                              # meters a side of the near map
+NEAR = (-484.0, -436.0, 264.0, 400.0)          # the near map
+NEAR_PX = 0.34375
 EDGE_STEP, EDGE_UNIT = 0.5, 0.02
 # the Computing and Mathematics Building as rebuilt in 2025 (briefs/0.2.0/H5_MAP.md). Rides pass under its canopy and into the court
 NEW_SOLID = {"Computing and Mathematics Building": [
@@ -53,6 +60,30 @@ NEW_WALKS = [   # width, line. The first goes round the patio from the Stevens H
     (4.2, [(-115.5, -148.9), (-109.6, -141.6), (-104.5, -138.2), (-104.2, -134.6), (-104.5, -130.9), (-104.3, -125.7), (-102.4, -121.2), (-99.3, -117.9), (-94.8, -116.4), (-89.9, -116.7),
            (-84.8, -118.4), (-79.1, -121.3), (-73.5, -125.0), (-68.2, -129.6), (-65.8, -132.5)]),
     (2.6, [(-68.2, -129.6), (-65.9, -124.2)])]
+# LaGrange Hall, open since December 2026 and not on the map yet: middle and long way by the school's own map, size from 190 beds on 5 floors
+LAGRANGE = dict(name="LaGrange Hall", mid=(-279.0, -139.0), along=(0.849, -0.528), shape=[(-29, -8.25), (-29, 8.25), (-7.5, 8.25), (-7.5, 10.4), (7.5, 10.4), (7.5, 8.25), (29, 8.25), (29, -8.25)])
+
+
+def at_lagrange(a, o):
+    """a meters along the hall, o meters out of its front, as x, z."""
+    (x, z), (u, v) = LAGRANGE["mid"], LAGRANGE["along"]
+    return (round(x + u * a - v * o, 2), round(z + v * a + u * o, 2))
+
+
+_L = at_lagrange
+NORTH_WALKS = [  # kind, width, line
+    ("walk", 3.6, [_L(0, 10.9), _L(0, 13.2)]), ("steps", 3.6, [_L(0, 13.2), _L(0, 21.2)]), ("walk", 3.6, [_L(0, 21.2), _L(0, 31.8)]),
+    ("walk", 2.6, [(-324.0, -126.0), _L(-38, 4), _L(-31, 11.9), _L(-7, 12.6), _L(0, 12.6), _L(7, 12.6), _L(33, 13), (-238.5, -146.5), (-217.5, -162.2), (-207.5, -148.4)]),
+    ("walk", 4.8, [_L(-10, -12.2), _L(10, -12.2)]), ("walk", 4.8, [_L(-10, -16.8), _L(10, -16.8)]), ("walk", 3.0, [_L(0, -14.5), _L(0, -41.0)]), ("walk", 2.6, [_L(-10, -12.2), _L(-33, -10), _L(-38, 4)])]
+# the paved ways of the parking deck. data/garage.json has its corners
+GARAGE = json.load(open(GAME / "data" / "garage.json", encoding="utf8"))
+DECK_WAYS = [(7.0, [(-177.6, -190.6), (-173.9, -185.6)]), (6.0, [(-188.8, -232.0), (-195.2, -240.6)]),
+             (6.0, [(-195.2, -240.6), (-194.0, -243.4), (-190.6, -246.2), (-184.0, -251.4), (-176.0, -257.4), (-164.0, -266.6)])]
+# the north way climbs to the second floor: x, z, height, half width. The hill beside it is dug away or filled up over DECK_BANK meters
+DECK_GRADE = [(-188.8, -232.0, 28.46, 4.6), (-195.2, -240.6, 28.46, 4.6), (-190.6, -246.2, 28.46, 4.0), (-184.0, -251.4, 28.3, 3.6), (-168.6, -263.1, None, 3.6)]
+DECK_BANK = 7.0
+PIT_UNDER = 0.4
+NEW_NAMES = {"Science Building": "Burford Science and Technology", "Stone Lodge": "Leo's Stone Lodge", "Parking Garage": "Parking Deck"}      # the ids stay, saves and landmarks hold them
 TERRACE_WALL = [[(21.5, 138.4), (21.9, 131.0), (22.0, 125.6), (20.9, 122.4)], [(21.2, 142.2), (20.4, 146.6), (19.7, 149.4)]]   # the Commons, on both sides of its front steps
 TERRACE_HIGH = 0.55
 HABITAT = "George H. Carroll Lion Habitat"
@@ -64,7 +95,7 @@ ONE_WAY = 5.5                                  # one side of a divided street (I
 ISLAND = 1.5                                   # radius of grass round a mapped tree in a parking lot
 WALK_CLEAR = 0.75                              # nothing solid this near the middle of a walk, except at doors
 LEVEL_DECKS = {444428091}                      # runs level into an upper floor of the garage, over Circular Road
-PARKING_DECKS = {"Parking Garage", "Tombigbee Cashless Parking Deck"}
+PARKING_DECKS = {"Parking Deck", "Tombigbee Cashless Parking Deck"}
 DROP_BUILDINGS = {"Popes Tavern"}              # a lot outline drawn round the real museum building
 
 
@@ -139,7 +170,8 @@ class Bake:
                 continue
             if area(s) > 0:                    # in x, z a counterclockwise shape seen from above has a minus area
                 s.reverse()
-            size, nm, ty = abs(area(s)), b["name"], b["type"]
+            old, ty = b["name"], b["type"]
+            size, nm = abs(area(s)), NEW_NAMES.get(old, old)
             cx, cz = sum(p[0] for p in s) / len(s), sum(p[1] for p in s) / len(s)
             downtown = 60 < cx < 620 and 380 < cz < 1130
             if nm in SHELTERS:
@@ -171,7 +203,7 @@ class Bake:
                 roof = "gable" if full > 0.7 and i % 3 == 0 else "hip"
             else:
                 roof = "flat"
-            slug = re.sub(r"[^a-z0-9]+", "_", nm.lower().replace("'", "")).strip("_") or f"b{i:04d}"
+            slug = re.sub(r"[^a-z0-9]+", "_", old.lower().replace("'", "")).strip("_") or f"b{i:04d}"
             used[slug] = used.get(slug, 0) + 1
             if used[slug] > 1:
                 slug += f"_{used[slug]}"
@@ -181,6 +213,14 @@ class Bake:
                 self.old_shape[slug] = self.buildings[-1]["shape"]
                 self.buildings[-1]["shape"] = [list(p) for p in NEW_SOLID[nm]]
                 assert area(NEW_SOLID[nm]) < 0
+        row = table[LAGRANGE["name"]]
+        self.buildings.append(dict(id="lagrange_hall", name=LAGRANGE["name"], kind="hall", tone="campus", levels=row["levels"], height=round(row["levels"] * FLOOR + FLOOR_ADD, 1),
+                                   base=0.0, roof=row["roof"], shape=[[round(v, 1) for v in at_lagrange(*p)] for p in LAGRANGE["shape"]],
+                                   doors_at=[at_lagrange(0, 10.4), at_lagrange(0, -8.25)]))
+        if area(self.buildings[-1]["shape"]) > 0:
+            self.buildings[-1]["shape"].reverse()
+        self.new_homes = {"lagrange_hall"}
+        next(b for b in self.buildings if b["id"] == GARAGE["id"])["own"] = True      # scripts/view/garage_view.gd draws it and scripts/sim/garage.gd holds its walls
         self.b_box = np.array([[min(q[0] for q in b["shape"]), min(q[1] for q in b["shape"]), max(q[0] for q in b["shape"]), max(q[1] for q in b["shape"])] for b in self.buildings])
 
     def in_building(self, p, pad=0.0):
@@ -210,6 +250,10 @@ class Bake:
                 self.paths.append(dict(row, line=part))
         for i, (w, line) in enumerate(NEW_WALKS):
             self.paths.append(dict(id=-1 - i, kind="walk", type="footway", name="", w=w, side="", line=line, new=True))
+        for i, (kind, w, line) in enumerate(NORTH_WALKS):
+            self.paths.append(dict(id=-101 - i, kind=kind, type="steps" if kind == "steps" else "footway", name="", w=w, side="", line=line, new=True))
+        for i, (w, line) in enumerate(DECK_WAYS):
+            self.paths.append(dict(id=-201 - i, kind="road", type="service", name="", w=w, side="", line=line, new=True))
         self.parking = [w["line"] for w in self.ways if w["t"].get("amenity") == "parking" and "building" not in w["t"] and in_box(w["line"]) and len(w["line"]) > 3]
 
     def clip(self, line, kind, wid):
@@ -301,21 +345,24 @@ class Bake:
                 + self.chain("East Irvine Avenue", (233.3, 81), (-119.5, 282.7)) + self.chain("North Pine Street", (-119.5, 282.7), (-343.2, -143.6)))
         ring = [p for i, p in enumerate(ring) if i == 0 or p != ring[i - 1]]
         self.core_sd = self.bounds_grid(self.grow(ring, []))
-        self.b_sd = self.bounds_grid(self.grow(ring, LOBES))
+        self.old_sd = self.bounds_grid(self.grow(ring, LOBES))      # the ride of 0.1 to 0.5
+        self.b_sd = self.bounds_grid(self.grow(ring, LOBES + [NORTH_LOBE], [self.chain(*s) for s in NORTH_STREETS] + NORTH_ENDS))
 
     def bounds_grid(self, ring):
         b = Mask(BOX, 1.0)
         b.poly(ring)
         return signed(b.arr(), 1.0)
 
-    def grow(self, ring, lobes):
-        px, box = 0.25, (-460.0, -320.0, 300.0, 400.0)
+    def grow(self, ring, lobes, streets=()):
+        px, box = 0.25, (-520.0, -470.0, 300.0, 400.0)
         m = Mask(box, px)
         m.poly(ring)
         m.line(ring + ring[:1], 0.6)
         for l in self.street("East Irvine Avenue"):    # both lanes of the divided part
             if all(p[0] < 234 for p in l):
                 m.line(l, 0.6)
+        for l in streets:
+            m.line(l, 0.6)
         grown = signed(m.arr(), px) > -BOUND_PUSH
         m = Mask(box, px)
         for l in lobes:
@@ -410,12 +457,37 @@ class Bake:
                 lim = ya + (yb - ya) * (at + s) / L - 0.12
                 self.H[m] = np.minimum(self.H[m], lim[m])
                 at += l
+        self.grade()
         self.H = np.round(self.H / HSCALE) * HSCALE
         for s in self.stairs:
             s["ya"], s["yb"] = round(self.y(s["a"]) + LIFT, 3), round(self.y(s["b"]) + LIFT, 3)
             s["steps"] = max(3, round(abs(s["yb"] - s["ya"]) / 0.16))
         for b in self.buildings:
             b["base"] = round(min(self.y(p) for p in resample(b["shape"] + b["shape"][:1], 1.0)), 2)
+
+    def grade(self):
+        """The hill at the north door of the parking deck. Only ground that was outside the old ride changes."""
+        best, want, half = (np.full_like(self.H, v) for v in (1e9, 0.0, 1.0))
+        pts = [(x, z, self.y((x, z)) if y is None else y, w) for x, z, y, w in DECK_GRADE]
+        for a, b in zip(pts, pts[1:]):
+            dx, dz = b[0] - a[0], b[1] - a[1]
+            t = np.clip(((self.X - a[0]) * dx + (self.Z - a[1]) * dz) / (dx * dx + dz * dz), 0, 1)
+            w = a[3] + (b[3] - a[3]) * t
+            d = np.hypot(self.X - a[0] - dx * t, self.Z - a[1] - dz * t) - w
+            k = d < best
+            best[k], want[k], half[k] = d[k], (a[2] + (b[2] - a[2]) * t)[k], w[k]
+        k = np.clip(1 - best / DECK_BANK, 0, 1)
+        k = k * k * (3 - 2 * k)
+        old = ndi.map_coordinates(self.old_sd, [self.Z - BOX[1] - 0.5, self.X - BOX[0] - 0.5], order=1, mode="nearest")
+        k[old > -0.5] = 0
+        self.notes.append(f"north door of the deck: biggest cut {((self.H - want) * k).max():.2f} m, biggest fill {((want - self.H) * k).max():.2f} m")
+        self.H += (want - self.H) * k
+
+    def pit_floor(self):
+        """The ground inside the parking deck: well under its first floor and under all the ground round it, or a low look finds the gap."""
+        c = [tuple(p) for p in GARAGE["corners"]]
+        rim = [self.y((p[0] + dx, p[1] + dz)) for p in resample(c + c[:1], 1.0) for dx in (-0.8, 0, 0.8) for dz in (-0.8, 0, 0.8)]
+        return round(min(GARAGE["floors"][0] - GARAGE["under"], min(rim) - PIT_UNDER), 2)
 
     # ----- walls -----
     def make_walls(self):
@@ -583,6 +655,8 @@ class Bake:
             for x, z, r in BRICK:
                 m.disc(x, z, r)
         for b in self.buildings:
+            if old and b["id"] in self.new_homes:
+                continue
             if b["kind"] != "shelter":
                 solid.poly(self.old_shape.get(b["id"], b["shape"]) if old else b["shape"])
             if shadow:
@@ -593,10 +667,10 @@ class Bake:
         w, r = walk.arr(), lane.arr()
         return w & ~r, r | (lot.arr() & ~w), shade.arr(), sb.arr() & ~r, solid.arr()
 
-    def ground_map(self, name, box, size, rng):
-        px = (box[2] - box[0]) / size
-        walk, road, sb = self.fields(box, size, size, rng)
-        shade = Field(box, size, size, rng)
+    def ground_map(self, name, box, px, rng):
+        nx, nz = (int(round((box[k + 2] - box[k]) / px)) for k in (0, 1))
+        walk, road, sb = self.fields(box, nx, nz, rng)
+        shade = Field(box, nx, nz, rng)
         self.tree_shade(shade, px < 0.5)
         over = 3
         halls = np.maximum(shrink(signed(self.layers(box, px / over)[2], px / over), over), -rng)
@@ -636,17 +710,16 @@ class Bake:
         pack("surface.bin", k)
 
         xs, zs = [p[0] for p in self.bounds], [p[1] for p in self.bounds]
-        x0, z0 = (float(round((min(v) + max(v) - NEAR_SIDE) / 4) * 2) for v in (xs, zs))
-        near = (x0, z0, x0 + NEAR_SIDE, z0 + NEAR_SIDE)      # 0.344 m a pixel
+        near = NEAR
         assert min(xs) > near[0] + 4 and max(xs) < near[2] - 4 and min(zs) > near[1] + 4 and max(zs) < near[3] - 4, (near, min(xs), max(xs), min(zs), max(zs))
         far = (BOX[0], BOX[1], BOX[0] + 1828.0, BOX[1] + 1828.0)
         pr, pl = make_props(self), make_places(self)
         self.trees = pr["trees"]
-        self.ground_map("ground_near.png", near, 2048, NEAR_RANGE)
-        self.ground_map("ground_far.png", far, 2048, FAR_RANGE)
+        self.ground_map("ground_near.png", near, NEAR_PX, NEAR_RANGE)
+        self.ground_map("ground_far.png", far, 1828.0 / 2048, FAR_RANGE)
         # exact edges for the ride maths: walk, road, stairs or brick. One byte each, 2 cm a step, 0.5 m cells
-        n = int(NEAR_SIDE / EDGE_STEP)
-        edge = np.stack([to_bytes(m, EDGE_UNIT) for m in self.fields(near, n, n, 3.0, True)])
+        n, m = (int((near[k + 2] - near[k]) / EDGE_STEP) for k in (0, 1))
+        edge = np.stack([to_bytes(d, EDGE_UNIT) for d in self.fields(near, n, m, 3.0, True)])
         pack("edges.bin", edge)
 
         self.start = dict(x=40.8, z=50.2, yaw=3.037)   # on the walk that rolls down into the plaza, the whole big fountain in view
@@ -657,7 +730,8 @@ class Bake:
             ground_near=dict(file="ground_near.png", box=list(near)), ground_far=dict(file="ground_far.png", box=list(far)),
             bounds=r2(self.bounds), start=self.start,
             edges=dict(file="edges.bin", box=list(near), nx=edge.shape[2], nz=edge.shape[1], step=EDGE_STEP, unit=EDGE_UNIT, zero=128),
-            brick=[list(b) for b in brick], water=[list(w) for w in WATER], lift=LIFT))
+            brick=[list(b) for b in brick], water=[list(w) for w in WATER], lift=LIFT,
+            pits=[dict(id=GARAGE["id"], corners=GARAGE["corners"], y=self.pit_floor())]))
         js("buildings.json", self.buildings)
         js("stairs.json", [dict(s, a=r2([s["a"]])[0], b=r2([s["b"]])[0]) for s in self.stairs])
         js("walls.json", self.walls)
@@ -687,7 +761,7 @@ class Bake:
         box = (min(xs) - 2, min(zs) - 2, max(xs) + 2, max(zs) + 2)
         m, inb = Mask(box, px), Mask(box, px)
         for b in self.buildings:
-            if b["kind"] != "shelter":
+            if b["kind"] != "shelter" and not b.get("own"):
                 m.poly(b["shape"])
         for x, z, r in WATER:
             m.disc(x, z, r)

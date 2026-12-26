@@ -1,6 +1,7 @@
 # One Good Roar: backlog
 
 ## Out now
+- 0.6.0 The lions and much more: Leo and Una in their yard, Leo's roar at graduation, two students in lion suits, a storybook opening, 34 true landmark stories, the e-bike and the e-skateboard, a parking deck you ride inside, dorm rooms, three food stops, five people, four seasons and an eagle
 - 0.5.0 Squirrels: six large squirrels, cat sized, that chase you across the lawns. Ride off, ring your bell or stop. One that catches you rides on your handlebars, rings your bell and takes nothing. A setting turns the chase off
 - 0.4.0 Four years: every find is worth credit hours, a pencil dip at the big fountain starts each new year, three small goals a day, a transcript, a locker of looks to earn and a graduation ride on the plaza
 - 0.3.0 Finds: 48 things to find, a journal with clues, a drawn map, signposts with place names and a shorter first load in Chrome
@@ -8,19 +9,12 @@
 - 0.1.0 The first ride: the campus core, the e-scooter and the start screen
 
 ## Next, in order
-1. 0.6 The lions, Leo and Una
-2. 0.7 The e-bike and the e-skateboard
-3. 0.8 The parking deck: ride and skate all six levels, up the ramps and down again
-4. 0.9 Dorm rooms in Rice, Rivers, Olive and Mattielou
-5. 0.10 Food stops: coffee, chicken and noodles, each with a small perk
-6. 0.11 Seasons, people and Light the Fountain in spring
-7. 0.12 Landmarks in full detail
-8. 0.13 The stadium, game day and the marching band hunt
-9. 0.14 Downtown and the old stadium, with big purple paw prints painted on the roads
-10. 0.15 The Renaissance fair in the park
-11. 0.16 Greek Row, recruitment week and a singing contest
-12. 0.17 Late for class and finals week
-13. 0.18 The parking hunt
+1. The new stadium, ride in and all round, and the marching band hunt
+2. Late for class, finals week and the parking hunt
+3. Greek Row, recruitment week and a singing contest
+4. Downtown and the old stadium, with big purple paw prints painted on the roads
+5. The Renaissance fair in the park
+6. The rest of the landmarks in full detail
 
 ## Ideas to choose from
 1. A First Friday evening downtown with the street closed to cars

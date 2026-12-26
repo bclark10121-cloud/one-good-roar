@@ -19,7 +19,7 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinat
 
 ROOT = Path(__file__).resolve().parents[2]
 W = ROOT / "data/world"
-OUT_W = 2048
+OUT_W = 2184
 SS = 3                      # drawn this many times larger, then scaled down
 UP = 0.42                   # a meter of height is this many meters up the page
 SHADOW = (0.34, 0.24)       # shadow east and south, meters for each meter of height
@@ -329,7 +329,7 @@ def hall(img, b):
     if peaked:
         mid, way, hl, hw = long_box(s)
         side = (-way[1], way[0]) if way[0] >= 0 else (way[1], -way[0])       # the side toward the south
-        keep = hl - hw * (0.95 if b["roof"] == "hip" else 0.0)
+        keep = hl - hw * (0.95 if b["roof"] in ("hip", "mansard") else 0.0)
 
         def spot(l, o):
             q = px((mid[0] + way[0] * l + side[0] * o, mid[1] + way[1] * l + side[1] * o), h)
@@ -338,7 +338,7 @@ def hall(img, b):
         rd.polygon([spot(-hl - 1, hw + 1), spot(-keep, 0), spot(keep, 0), spot(hl + 1, hw + 1)], fill=dark)
         w_ = wide(ink * 0.62)
         rd.line([spot(-keep, 0), spot(keep, 0)], fill=INK, width=w_)
-        if b["roof"] == "hip":
+        if b["roof"] in ("hip", "mansard"):
             for l, o in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
                 rd.line([spot(l * keep, 0), spot(l * hl, o * hw)], fill=INK, width=w_)
     else:
@@ -449,18 +449,19 @@ def amphitheater(d):
 def lions(img, trees):
     c = js(ROOT / "data/landmarks/lion_habitat.json")
     d = ImageDraw.Draw(img)
+    yard = js(ROOT / "data/lion_yard.json")
     fence = c["fence"]["line"]
-    p = c["pool"]
+    p = yard["pool"]
     disc(d, *p["at"], p["r"] + 1.1, INK, 0.72)
     disc(d, *p["at"], p["r"] + 0.7, ROCK, 0.72)
     disc(d, *p["at"], p["r"] - 0.1, WATER, 0.7)
-    for x, z, w_, *_ in c["rocks"]:
+    for x, z, w_ in [(*s["at"], s["half"][0]) for s in yard["ledge"]["steps"]] + [s[:3] for s in yard["stones"] if s[2] > 0.8]:
         disc(d, x, z, w_ + 0.35, INK, 0.75, 0.6)
         disc(d, x, z, w_, ROCK, 0.75, 0.6)
     for i, s in enumerate(c["shelters"]):
         hall(img, {"shape": s, "height": 5.0, "tone": "campus", "roof": "hip"})
     hall(img, {"shape": c["den"]["shape"], "height": 8.0, "tone": "campus", "roof": "flat"})
-    tree(img, [*c["oak"]["at"], 0, 1.1])
+    tree(img, [*yard["oak"]["at"], 0, 1.1])
     for a, b in zip(fence, fence[1:]):
         n = max(1, round(math.dist(a, b) / 2.2))
         for i in range(n + 1):

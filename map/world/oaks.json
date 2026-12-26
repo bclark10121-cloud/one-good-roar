@@ -1,0 +1,21 @@
+{
+	"v": 1,
+	"solid": 1.18,
+	"note": "The trees of the grounds. Meters at scale 1. Shapes 0 to 2 are the big oak, 3 the magnolia, 4 the small round tree. A ring is [lobes, distance out, height, lobe radius, spread of the numbers]. solid: the part of the trunk radius that stops a ride, the bark half a meter up.",
+	"shapes": [
+		{"name": "round oak", "kind": 0, "seed": 11, "fork": 2.7, "trunk": 0.52, "flare": 2.1, "lean": [0.10, -0.06], "low": 3.1, "open": 0.95,
+			"rings": [[6, 3.35, 5.5, 2.05, 0.12], [4, 1.95, 7.9, 2.15, 0.12], [1, 0.35, 9.3, 1.95, 0.0]], "heart": [6.6, 2.6], "limbs": 5, "roots": 6},
+		{"name": "spreading oak", "kind": 0, "seed": 23, "fork": 2.3, "trunk": 0.58, "flare": 2.2, "lean": [-0.22, 0.12], "low": 3.1, "open": 0.95,
+			"rings": [[7, 4.0, 5.2, 1.9, 0.14], [4, 2.0, 7.1, 2.1, 0.12]], "heart": [6.1, 2.5], "limbs": 6, "roots": 7},
+		{"name": "tall oak", "kind": 0, "seed": 37, "fork": 3.0, "trunk": 0.50, "flare": 2.0, "lean": [0.16, 0.20], "low": 3.1, "open": 0.95,
+			"rings": [[5, 3.0, 5.4, 2.05, 0.14], [4, 2.1, 7.9, 2.0, 0.14], [2, 0.9, 10.0, 1.8, 0.08]], "heart": [6.9, 2.5], "limbs": 5, "roots": 6},
+		{"name": "magnolia", "kind": 1, "seed": 41, "fork": 1.8, "trunk": 0.26, "flare": 1.8, "lean": [0.0, 0.0], "low": 1.2, "open": 0.12,
+			"rings": [[4, 1.95, 2.75, 1.40, 0.08], [4, 1.35, 4.9, 1.20, 0.08], [2, 0.5, 6.8, 1.05, 0.05], [1, 0.0, 8.0, 0.80, 0.0]], "heart": [4.2, 1.5], "limbs": 4, "roots": 0},
+		{"name": "small round tree", "kind": 2, "seed": 53, "fork": 2.0, "trunk": 0.27, "flare": 1.7, "lean": [0.05, 0.05], "low": 2.4, "open": 0.85,
+			"rings": [[5, 1.75, 4.2, 1.40, 0.10], [4, 1.2, 5.7, 1.40, 0.10], [1, 0.1, 6.7, 1.25, 0.0]], "heart": [4.9, 1.8], "limbs": 4, "roots": 4}
+	],
+	"clusters": {"each": 5, "each_top": 6, "size": 0.62, "out": 0.62, "sprigs": 56, "sprig_size": [0.36, 0.56], "inner_ink": 0.34},
+	"most": {"leaves": 82, "leaf_ink": 80, "far_leaves": 12, "far_ink": 8},
+	"atlas": {"frame": 192, "rim_leaves": 27, "body": 0.66, "leaf": [14.0, 8.5], "inner_leaves": 100, "marks": 4, "holes": 2},
+	"triangles": [1600, 400, 50]
+}

@@ -1,6 +1,7 @@
 # One Good Roar: backlog
 
 ## Out now
+- 0.10.0 Good rides: 14 tricks, ten wooden ramps, twelve campus runs against your own gold ghost, moving day with a couch in tow, Ride there on the map, three campus tours that drive by themselves, an Auto quality setting and tilt to steer
 - 0.9.0 The whole campus: 19 more buildings in full detail, the ball park with timed bases, a star show in the planetarium, evening and night with 565 lights, postcards of your own rides, a greenhouse, courts and 12 more true stories
 - 0.8.0 Downtown: Court Street with 176 shop fronts, the theatre, the post office, an alley and a street under lights, big purple paw prints on the roads, Wilson Park with its fountain, a second parking deck, an ice cream shop, 17 more true stories, 12 new finds and a Renaissance fair with a joust
 - 0.7.0 Game day: the new stadium to ride in and up to the top, a marching band of eight that falls in behind you, late for class, hot coffee in finals week, the parking hunt and Greek Row with five made up houses, recruitment week and a singing contest
@@ -12,19 +13,18 @@
 - 0.1.0 The first ride: the campus core, the e-scooter and the start screen
 
 ## Next, in order
-1. Tricks and ramps, runs against your own ghost, move-in day with a couch in tow and a ride that shows you around by itself
-2. A smoother ride on phones and tilt to steer
-3. The last five plain buildings: Hawthorne, Covington and LaGrange Halls, the Recreation Center and the Mane Market
+1. A first day that shows a new rider around, low walls you can hop and a band that stays out of the picture
+2. The last plain buildings: LaGrange, Hawthorne and Covington Halls, the Recreation Center, the Mane Market and the small student houses at the edges
+3. First Friday: an evening on Court Street with music, stalls and chalk that your wheels draw with
 4. The old stadium north of downtown
 
 ## Ideas to choose from
-1. A First Friday evening downtown with the street closed to cars
-2. A ride down to the river, past the old mound and a famous house
-3. Lost blues records that add songs to the ride radio
-4. Film festival weekend with more odd cars to spot
-5. A home game with a real scoreboard and a half time show
-6. More songs for the singing contest
-7. Shops you can go inside
+1. A ride down to the river, past the old mound and a famous house
+2. Lost blues records that add songs to the ride radio
+3. Film festival weekend with more odd cars to spot
+4. A home game with a real scoreboard and a half time show
+5. More songs for the singing contest
+6. Shops you can go inside
 
 ## Not planned
 - Feeding or petting the lions

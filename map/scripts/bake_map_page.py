@@ -19,7 +19,7 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinat
 
 ROOT = Path(__file__).resolve().parents[2]
 W = ROOT / "data/world"
-OUT_W = 2184
+OUT_W = 2320
 SS = 3                      # drawn this many times larger, then scaled down
 UP = 0.42                   # a meter of height is this many meters up the page
 SHADOW = (0.34, 0.24)       # shadow east and south, meters for each meter of height
@@ -470,6 +470,27 @@ def lions(img, trees):
         line(d, [[a[0], a[1] - 1.4], [b[0], b[1] - 1.4]], INK, 0.42)
 
 
+def stadium_floor(d):
+    """The new stadium from above: the bowl, the field with its lines and the rows of seats. The concourse is a walk in the ground map."""
+    s = js(ROOT / "tools/map/west.json")["stadium"]
+    d.polygon([px(q) for q in s["pit"]], fill=GRASS2)
+    line(d, s["pit"], INK, 0.7, closed=True)
+    for t in s["stands"]:
+        d.polygon([px(q) for q in t["front"] + t["back"][::-1]], fill=TAN)
+        for k in range(1, 6):
+            row = [[a[0] + (b[0] - a[0]) * k / 6, a[1] + (b[1] - a[1]) * k / 6] for a, b in zip(t["front"], t["back"])]
+            line(d, row, TAN2, 0.5)
+        line(d, t["front"] + t["back"][::-1], INK, 0.6, closed=True)
+    a, b, c, e = s["field"]                      # two corners of the north end, then the south end
+    at = lambda u, v: [a[0] + (b[0] - a[0]) * u + (e[0] - a[0]) * v, a[1] + (b[1] - a[1]) * u + (e[1] - a[1]) * v]
+    for v0, v1, color in ((0, 1, GRASS), (0, 1 / 12, PURPLE), (11 / 12, 1, PURPLE)):
+        d.polygon([px(q) for q in (at(0, v0), at(1, v0), at(1, v1), at(0, v1))], fill=color)
+    for k in range(1, 12):
+        line(d, [at(0, k / 12), at(1, k / 12)], STONE, 0.6, caps=False)
+    line(d, [a, b, c, e], STONE, 0.9, closed=True)
+    line(d, s["outline"], INK, 0.9, closed=True)
+
+
 def shadows(img, halls, trees):
     m = Image.new("L", SIZE, 0)
     d = ImageDraw.Draw(m)
@@ -488,11 +509,14 @@ def main():
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else W / "map_page.png"
     skip = {"george_h_carroll_lion_habitat", "david_b_carroll_observatory", "steven_carroll_observatory", "memorial_amphitheater"}
     halls = [b for b in js(W / "buildings.json") if b["id"] not in skip and any(seen(*q) for q in b["shape"])]
+    tower, _, board = js(ROOT / "tools/map/west.json")["stadium"]["casters"]
+    halls += [dict(b, tone="campus", roof="flat") for b in (tower, board)]
     trees = [t for t in js(W / "props.json")["trees"] if seen(t[0], t[1])]
 
     img = ground()
     im = Image.fromarray(img.astype(np.uint8))
     flat_things(ImageDraw.Draw(im))
+    stadium_floor(ImageDraw.Draw(im))
     img = np.asarray(im).astype(np.float32)
     shadows(img, halls, trees)
     im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))

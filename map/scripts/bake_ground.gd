@@ -17,6 +17,8 @@ const LAWN_STEP := 2         ## meters a cell of the mowing map near the ride
 const LAWN_FAR := 4
 const STREET_STEP := 4.0
 const STREET_REACH := 16.0
+const FAR_JOIN := 10         ## far ground with fewer triangles a piece than this is joined into one mesh
+const BLOCK_TRIS := 300      ## a hilly block with more triangles than this stays in parts, or its half out of sight would cost more than it saves
 const RIM_UP := 0.07         ## as high as a walk
 const RIM_IN := 0.05         ## the rim runs this far under the walls
 const RIM_OVER := 0.05       ## and this far over the lawn
@@ -41,6 +43,8 @@ func _initialize() -> void:
 	var net: TerrainMesh = TerrainMesh.new()
 	net.build(_world, _json(DATA + "walks.json"))
 	var done: Dictionary = {}
+	var tiles: Dictionary = {}               # Vector2i -> the rows of that 64 m chunk
+	var thin: Array = []
 	for key: Vector2i in net.chunks:
 		if done.has(net.chunks[key]) or net.chunks[key].i.is_empty():
 			continue
@@ -54,14 +58,27 @@ func _initialize() -> void:
 				for k: int in 5:
 					if box.has_point(Vector2(s.a[0], s.a[1]).lerp(Vector2(s.b[0], s.b[1]), k * 0.25)):
 						kind = "near_cut"
+			var was: int = _rows.size()
 			_mesh("plain", net.arrays(key, true))
 			_mesh(kind, net.arrays(key))
+			if _rows.size() < was + 2:            # all of it lies in the hole under the stadium, or hardly a corner is left
+				for row: Dictionary in _rows.slice(was):
+					row.box = (row.mesh as ArrayMesh).get_aabb()
+				continue
 			# one box for both, so both measure their distance from the same point and always switch together
 			var one: AABB = (_rows[-1].mesh as ArrayMesh).get_aabb().merge((_rows[-2].mesh as ArrayMesh).get_aabb())
 			_rows[-1].box = one
 			_rows[-2].box = one
+			tiles[key] = [_rows[-1], _rows[-2]]
+		elif net.chunks[key].i.size() < FAR_JOIN * 3:
+			thin.append(net.arrays(key))
 		else:
 			_mesh(kind, net.arrays(key))
+	if not thin.is_empty():
+		_mesh("far", TerrainMesh.joined(thin))
+	if not _blocks(net, tiles):
+		quit(1)
+		return
 	var steps: StairsMesh = StairsMesh.new()
 	steps.shade_at = _shade_at
 	steps.streets = (_json("res://data/streets.json") as Dictionary).streets
@@ -89,6 +106,53 @@ func _initialize() -> void:
 	print("meshes and triangles by kind ", sum)
 	print("BAKE ground %s, %d KB, %.1f s" % ["ok" if err == OK else "FAILED " + error_string(err), FileAccess.get_file_as_bytes(WorldView.PACK).size() / 1024, (Time.get_ticks_msec() - t) / 1000.0])
 	quit(0 if err == OK else 1)
+
+
+## Joins the plain chunks 2 by 2 and 4 by 4 for the views from further off. "id" names a block and "up" the block that takes
+## over from a chunk or a smaller block. False when a block would come so close that exact ground
+## lies under it or beside it.
+func _blocks(net: TerrainMesh, tiles: Dictionary) -> bool:
+	var under: Dictionary = {}               # Vector2i -> the rows that a bigger block takes over from
+	for key: Vector2i in tiles:
+		under[key] = tiles[key]
+	for level: int in WorldView.BLOCKS.size():
+		var side: int = 2 << level
+		var sets: Dictionary = {}
+		for key: Vector2i in tiles:
+			var at: Vector2i = Vector2i(floori(float(key.x) / side), floori(float(key.y) / side))
+			if not sets.has(at):
+				sets[at] = [] as Array[Vector2i]
+			sets[at].append(key)
+		for at: Vector2i in sets:
+			var keys: Array[Vector2i] = sets[at]
+			var parts: Array = []
+			for key: Vector2i in keys:
+				for row: Dictionary in under[key]:
+					if not parts.has(row):
+						parts.append(row)
+			if keys.size() < 2 or (level > 0 and parts.size() == 1):
+				continue                         # nothing to join
+			var one: Array = net.block(keys)
+			if (one[Mesh.ARRAY_INDEX] as PackedInt32Array).size() > BLOCK_TRIS * 3:
+				continue
+			_mesh("block", one)
+			var block: Dictionary = _rows[-1]
+			block.box = (block.mesh as ArrayMesh).get_aabb()
+			block.level = level
+			block.id = _rows.size()
+			for row: Dictionary in parts:
+				row.up = block.id
+			for key: Vector2i in keys:
+				under[key] = [block]
+			for key: Vector2i in tiles:
+				var beside: bool = false
+				for way: Vector2i in [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+					beside = beside or keys.has(key + way)
+				var reach: float = (tiles[key][0].box as AABB).get_center().distance_to((block.box as AABB).get_center()) + WorldView.NEAR_GROUND
+				if beside and reach > WorldView.BLOCKS[level] - WorldView.BLOCK_SLACK:
+					push_error("bake_ground: the block at %s has to start %.0f m out or more" % [block.box, reach + WorldView.BLOCK_SLACK])
+					return false
+	return true
 
 
 ## A stone rim round a building with walls of its own: from the edge of the cut lawn to its outline, as high as the ground.

@@ -26,6 +26,9 @@ func _run() -> void:
 	if not (marks.get("missing") as PackedStringArray).is_empty():
 		_stop("landmarks that do not load: " + ", ".join(marks.get("missing")))
 		return
+	# the houses of Greek Row are drawn by greek_view.gd
+	for h: Dictionary in JSON.parse_string(FileAccess.get_file_as_string("res://tools/map/west.json")).houses:
+		alone.append(h.id)
 	var view: Node3D = View.new()
 	var rows: Array = view.make(world, alone)
 	if rows.is_empty():

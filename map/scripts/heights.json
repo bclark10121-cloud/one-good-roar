@@ -1,5 +1,5 @@
 {
-  "note": "Floors by building name where the map has none. src: BC = his word, R = research 01 names a source, G = a guess to check against photos. A mapped number wins over this table unless over is true. floor is the height of one level in meters.",
+  "note": "Floors by building name where the map has none. src: BC = his word, R = research 01 names a source, G = a guess to check against photos. A mapped number wins over this table unless over is true. floor is the height of one level in meters. uphill: the floor lies as high as the ground on its high side, so a low hall on a slope keeps its windows all round.",
   "halls": {
     "Wesleyan Hall": {"levels": 3, "src": "R"},
     "Bibb Graves Hall": {"levels": 3, "src": "G"},
@@ -27,7 +27,7 @@
     "Art Building": {"levels": 2, "src": "G"},
     "Norton Auditorium": {"levels": 3, "src": "G"},
     "George S. Lindsey Theatre": {"levels": 2, "src": "G"},
-    "Kilby School": {"levels": 1, "src": "G", "roof": "gable"},
+    "Kilby School": {"levels": 1, "src": "G", "roof": "gable", "uphill": true},
     "Flowers Hall": {"levels": 3, "src": "G"},
     "Flowers Hall Annex": {"levels": 2, "src": "G"},
     "Student Recreation Center": {"levels": 3, "src": "G"},

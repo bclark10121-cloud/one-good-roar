@@ -1,8 +1,9 @@
 """Trees, benches, racks, lamps, markers and place names for bake_world.py."""
 import math, random, re
 import numpy as np
+import west
 from scipy import ndimage as ndi
-from geo import Mask, length, line_near, resample, yaw_of
+from geo import Mask, inside, length, line_near, resample, yaw_of
 
 PX = 0.5
 TREES_IN, TREES_OUT = 450, 2200
@@ -49,7 +50,7 @@ def more_trees(b, trees, small, free, at):
     while len(out) < TREES_NORTH and tries < 60000:
         tries += 1
         p = (rng.uniform(-476, -110), rng.uniform(-432, -100))
-        if not b.in_bounds(p, 1.5) or b.at_grid(b.old_sd, p) > -1.5 or at(free, p) < 4.2 or any(math.dist(p, c[:2]) < c[2] for c in NORTH_OPEN):
+        if b.at_grid(b.north_sd, p) <= 1.5 or b.at_grid(b.old_sd, p) > -1.5 or at(free, p) < 4.2 or any(math.dist(p, c[:2]) < c[2] for c in NORTH_OPEN):
             continue
         if any(math.dist(p, t[:2]) < 9.5 for t in trees + out) or any(math.dist(p, q[:2]) < 3 for q in small):
             continue
@@ -57,6 +58,45 @@ def more_trees(b, trees, small, free, at):
         out.append([round(p[0], 1), round(p[1], 1), kind, round(rng.uniform(0.6, 0.85) if kind == 2 else rng.uniform(0.85, 1.25), 2)])
     b.notes.append(f"trees added to the ground in the north: {len(out)}")
     return out
+
+
+def west_trees(b, trees, small, free, paved, at):
+    """A few trees for the ground that opened in 0.7.0, with dice of their own, and those round the stage of Greek Row."""
+    rng, out, tries = random.Random(707), [], 0
+    for x, z, kind, scale in west.LAWN_TREES:
+        assert at(paved, (x, z)) > 2.0 and not_west((x, z)) is None and all(math.dist((x, z), t[:2]) > 5 for t in trees), (x, z, at(paved, (x, z)), not_west((x, z)))
+        out.append([x, z, kind, scale])
+    while len(out) < west.TREES + len(west.LAWN_TREES) and tries < 60000:
+        tries += 1
+        p = (rng.uniform(-600, -200), rng.uniform(-360, 380))
+        if not b.in_bounds(p, 2.5) or b.at_grid(b.north_sd, p) > -2.5 or at(free, p) < 4.4 or not_west(p):
+            continue
+        if any(math.dist(p, t[:2]) < 13 for t in trees + out) or any(math.dist(p, q[:2]) < 3 for q in small):
+            continue
+        kind = rng.choices((0, 1, 2), (6, 2, 2))[0]
+        out.append([round(p[0], 1), round(p[1], 1), kind, round(rng.uniform(0.6, 0.85) if kind == 2 else rng.uniform(0.85, 1.2), 2)])
+    b.notes.append(f"trees added to the ground in the west: {len(out)}")
+    return out
+
+
+def not_west(p, gap=0.0):
+    """Why no tree, bench or lamp may stand at p in the west, or None."""
+    if any(math.dist(p, q) < 0.5 for q in west.FELLED):
+        return "felled"
+    ring = west.OUTLINE + west.OUTLINE[:1]
+    if inside(p, west.OUTLINE) or line_near(p, ring)[0] < west.OUT_FREE + 1.0:
+        return "stadium"
+    for d in west.STADIUM["doors"]:
+        if west.in_front(p, d["mid"], math.degrees(math.atan2(*d["out"])), 26.0, d["wide"] / 2 + 2.0):
+            return "gate"
+    for h in west.DATA["houses"]:
+        s = h["outline"]
+        if inside(p, s) or line_near(p, s + s[:1])[0] < 4.0 or west.in_front(p, h["front"], h["yaw"], 9.0, 6.0):
+            return h["id"]
+    g = west.DATA["stage"]
+    s = g["outline"]
+    if inside(p, s) or line_near(p, s + s[:1])[0] < 3.0 or west.in_front(p, g["front"], g["yaw"], 13.0, 8.0):
+        return "stage"
 
 
 def make_props(b):
@@ -173,7 +213,7 @@ def make_props(b):
     lamps = []
     by_length = sorted(walks, key=lambda w: -length(w["line"]))
     # the core first and in the same order as ever, then the walks by the halls outside it
-    for w, held in [(w, b.in_core) for w in by_length if not w.get("new")] + [(w, b.in_bounds) for w in by_length]:
+    for w, held in [(w, b.in_core) for w in by_length if not w.get("new")] + [(w, lambda p: b.at_grid(b.north_sd, p) > 0) for w in by_length if not w.get("west")] + [(w, b.in_bounds) for w in by_length]:
         if w["side"] == "crossing" or length(w["line"]) < 30 or not held(w["line"][len(w["line"]) // 2]):
             continue
         r, side = resample(w["line"], 14.0), 1
@@ -199,7 +239,7 @@ def make_props(b):
             and abs((t[0] - x) * math.cos(yaw) - (t[1] - z) * math.sin(yaw)) < DOOR_WIDE / 2 for x, z, yaw in DOORS)]
     b.notes.append(f"trees taken out in front of the new halls: {len(trees) - len(kept)}")
     # what 0.2 built on the old lawn: nothing may stand on it
-    walk2, road2, _, sb2, solid2 = b.layers(box, PX, shadow=False)
+    walk2, road2, _, sb2, solid2 = b.layers(box, PX, shadow=False, west_too=False)
     new = dist((walk2 | road2 | sb2 | solid2) & ~(walk | road | sb | solid))
     was, kept = len(kept), [t for t in kept if at(new, t) >= 1.6 and not any(math.dist(t[:2], q) < 0.3 for q in FELLED)]
     b.notes.append(f"trees taken out of the new walks and lawn: {was - len(kept)}")
@@ -223,6 +263,17 @@ def make_props(b):
     trees = kept
     trees += more_trees(b, trees, benches + lamps + racks + markers, dist(walk2 | road2 | sb2 | solid2 | hard), at)
     benches += [list(p) for p in NEW_BENCHES]
+    # the west of 0.7, after everything older has its place
+    walk3, road3, _, sb3, solid3 = b.layers(box, PX, shadow=False)
+    paved = dist(walk3 | road3 | sb3 | solid3)
+    for name, rows, gap in (("trees", trees, 1.6), ("benches", benches, 0.4), ("lamps", lamps, 0.6), ("racks", racks, 0.4), ("markers", markers, 0.4)):
+        for q in [q for q in rows if b.at_grid(b.north_sd, q[:2]) < 0 and b.in_bounds(q[:2], -30) and (not_west(q[:2]) if name == "trees" or inside(q[:2], b.pad_grown) else at(paved, q) < gap)]:
+            rows.remove(q)
+            b.notes.append(f"{name} taken out of the west at {q[:2]}: {not_west(q[:2]) or 'paving'}")
+    for q in [q for q in trees if b.at_grid(b.north_sd, q[:2]) < 0 and b.in_bounds(q[:2], -30) and at(paved, q) < 1.4]:
+        trees.remove(q)
+        b.notes.append(f"tree taken off new paving in the west at {q[:2]}")
+    trees += west_trees(b, trees, benches + lamps + racks + markers, dist(walk3 | road3 | sb3 | solid3 | hard), paved, at)
     return dict(trees=trees, benches=benches, lamps=lamps, racks=racks, markers=markers, solid=SOLID)
 
 
@@ -241,6 +292,13 @@ SIGHTS = [
 ]
 
 
+WEST_SIGHTS = [
+    ("new_stadium", "The new stadium", -490, -221, 95),
+    ("flowers_hall", "Flowers Hall", -440, -72, 24),
+    ("greek_row", "Greek Row", -497, 234, 20),
+]
+
+
 def make_places(b):
     import bake_world as bw
     out, seen = [], set()
@@ -253,8 +311,8 @@ def make_places(b):
     # shorter or newer names, from research 01
     better = {"Guillot University Center (GUC)": "Guillot University Center", "Powers Hall (International Student Services)": "Powers Hall",
               "The Commons": "Wendell W. Gunn University Commons", "Flowers Hall": "CB&S Bank Arena",
-              "Bennett Infirmary": "Human Performance Lab"}
-    keep = {"The Commons": "gunn_university_commons", "Burford Science and Technology": "science_building", "Leo's Stone Lodge": "stone_lodge", "Parking Deck": "parking_garage", "Bennett Infirmary": "bennett_infirmary"}      # saves hold these ids, so a new name never changes one
+              "Bennett Infirmary": "Human Performance Lab", "Flowers Hall Annex": "Flowers Annex"}
+    keep = {"The Commons": "gunn_university_commons", "Burford Science and Technology": "science_building", "Leo's Stone Lodge": "stone_lodge", "Parking Deck": "parking_garage", "Bennett Infirmary": "bennett_infirmary", "Flowers Hall Annex": "flowers_hall_annex"}      # saves hold these ids, so a new name never changes one
     add("Harrison Plaza", 47, 27, 20)
     add("Crocker Fountain", 0, 0, 12)
     add("Smith Bell Tower", 45.5, -128.5, 14)
@@ -270,10 +328,10 @@ def make_places(b):
             streets.setdefault(t["name"], []).extend(p for p in resample(w["line"], 5.0) if bw.BOX[0] < p[0] < bw.BOX[2] and bw.BOX[1] < p[1] < bw.BOX[3])
     for n, pts in sorted(streets.items()):
         if pts:
-            near = [p for p in pts if b.in_bounds(p)] or pts
+            near = [p for p in pts if b.at_grid(b.north_sd, p) > 0] or [p for p in pts if b.in_bounds(p)] or pts
             c = (sum(p[0] for p in near) / len(near), sum(p[1] for p in near) / len(near))
             c = min(near, key=lambda p: math.dist(p, c))
             add(n, c[0], c[1], 18)
-    for i, n, x, z, r in SIGHTS:
+    for i, n, x, z, r in SIGHTS + WEST_SIGHTS + west.DATA["places"]:
         add(n, x, z, r, i)
     return out

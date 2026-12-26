@@ -2,7 +2,7 @@
 	"v": 1,
 	"picture": "res://data/world/map_page.png",
 	"credit": "(c) OpenStreetMap contributors",
-	"box": [-600.0, -456.0, 340.0, 374.0],
+	"box": [-660.0, -456.0, 340.0, 410.0],
 	"paper": "#F4E8C8",
 	"near": 1.0,
 	"whole_margin": 14.0,

@@ -354,13 +354,15 @@ def make_places(b):
     # shorter or newer names, from research 01
     better = {"Guillot University Center (GUC)": "Guillot University Center", "Powers Hall (International Student Services)": "Powers Hall",
               "The Commons": "Wendell W. Gunn University Commons",
-              "Bennett Infirmary": "Human Performance Lab", "Flowers Hall Annex": "Flowers Annex", "Florence-Lauderdale Public Library": "Library"}
-    keep = {"Flowers Hall": "cb_s_bank_arena", "The Commons": "gunn_university_commons", "Burford Science and Technology": "science_building", "Leo's Stone Lodge": "stone_lodge", "Parking Deck": "parking_garage", "Bennett Infirmary": "bennett_infirmary", "Flowers Hall Annex": "flowers_hall_annex", "Florence-Lauderdale Public Library": "florence_lauderdale_public_library"}      # saves hold these ids, so a new name never changes one
+              "Bennett Infirmary": "Human Performance Lab", "Flowers Hall Annex": "Hal Self Field House", "Towers Cafeteria": "Mane Market", "Wesley Foundation Student Center": "Wesley Foundation", "Florence-Lauderdale Public Library": "Library"}
+    keep = {"Flowers Hall": "cb_s_bank_arena", "The Commons": "gunn_university_commons", "Burford Science and Technology": "science_building", "Leo's Stone Lodge": "stone_lodge", "Parking Deck": "parking_garage", "Bennett Infirmary": "bennett_infirmary", "Flowers Hall Annex": "flowers_hall_annex", "Towers Cafeteria": "towers_cafeteria", "Wesley Foundation Student Center": "wesley_foundation_student_center", "Florence-Lauderdale Public Library": "florence_lauderdale_public_library"}      # saves hold these ids, so a new name never changes one
     add("Harrison Plaza", 47, 27, 20)
     add("Crocker Fountain", 0, 0, 12)
     add("Smith Bell Tower", 45.5, -128.5, 14)
     add(bw.HABITAT, 82, -4, 24)
     for h in b.buildings:
+        if h["name"] == "Student Counseling Center":
+            continue        # it moved into Rice Hall: west.json has its new spot
         if h["name"] and (h["tone"] == "campus" or h["kind"] == "church" or h["name"] in ("Parking Deck", "Pope's Tavern Museum", "Florence-Lauderdale Public Library")):
             xs, zs = [p[0] for p in h["shape"]], [p[1] for p in h["shape"]]
             add(better.get(h["name"], h["name"]), (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2, math.hypot(max(xs) - min(xs), max(zs) - min(zs)) / 2 + 6, keep.get(h["name"]))

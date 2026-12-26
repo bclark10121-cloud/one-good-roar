@@ -1,6 +1,7 @@
 # One Good Roar: backlog
 
 ## Out now
+- 0.11.0 First Friday: an evening on Court Street with music, stalls and chalk that your wheels draw with, a first day that shows a new rider around, hints for finds, the last plain buildings on campus, low walls you can hop, people downtown by day and a band that stays out of the picture
 - 0.10.0 Good rides: 14 tricks, ten wooden ramps, twelve campus runs against your own gold ghost, moving day with a couch in tow, Ride there on the map, three campus tours that drive by themselves, an Auto quality setting and tilt to steer
 - 0.9.0 The whole campus: 19 more buildings in full detail, the ball park with timed bases, a star show in the planetarium, evening and night with 565 lights, postcards of your own rides, a greenhouse, courts and 12 more true stories
 - 0.8.0 Downtown: Court Street with 176 shop fronts, the theatre, the post office, an alley and a street under lights, big purple paw prints on the roads, Wilson Park with its fountain, a second parking deck, an ice cream shop, 17 more true stories, 12 new finds and a Renaissance fair with a joust
@@ -13,18 +14,17 @@
 - 0.1.0 The first ride: the campus core, the e-scooter and the start screen
 
 ## Next, in order
-1. A first day that shows a new rider around, low walls you can hop and a band that stays out of the picture
-2. The last plain buildings: LaGrange, Hawthorne and Covington Halls, the Recreation Center, the Mane Market and the small student houses at the edges
-3. First Friday: an evening on Court Street with music, stalls and chalk that your wheels draw with
-4. The old stadium north of downtown
+1. Fixes from the first rides on a real phone: sound, touch, tilt and speed
+2. A home game with a real scoreboard and a half time show
+3. The old stadium north of downtown
 
 ## Ideas to choose from
 1. A ride down to the river, past the old mound and a famous house
 2. Lost blues records that add songs to the ride radio
 3. Film festival weekend with more odd cars to spot
-4. A home game with a real scoreboard and a half time show
-5. More songs for the singing contest
-6. Shops you can go inside
+4. More songs for the singing contest
+5. Shops you can go inside
+6. More things to find, in the stadium and round the outer halls
 
 ## Not planned
 - Feeding or petting the lions

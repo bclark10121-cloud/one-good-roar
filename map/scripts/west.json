@@ -270,6 +270,18 @@
    22
   ],
   ["lane_field", "Mike D. Lane Field", -605.0, -280.0, 46],
-  ["cale_greenhouse", "Betty Jean Cale Greenhouse", -403.1, 51.0, 13]
+  ["cale_greenhouse", "Betty Jean Cale Greenhouse", -403.1, 51.0, 13],
+  ["twin_oaks_a", "Twin Oaks Apartments A", -414.0, 163.0, 22],
+  ["twin_oaks_b", "Twin Oaks Apartments B", -397.0, 216.0, 20],
+  ["weight_room", "Weight Room", -532.0, -97.0, 18],
+  ["student_counseling_center", "Student Counseling Center", -363.0, -311.0, 10],
+  ["health_services", "University Health Services", 258.0, 410.0, 14],
+  ["intramural_field", "Intramural Field", -469.0, 324.5, 17],
+  ["intramural_restrooms", "Intramural Field Restrooms", -438.0, 309.0, 11],
+  ["kilby_child_development", "Kilby Child Development Center", -278.0, 38.0, 12],
+  ["augustine_gallery", "Augustine Art Gallery", -108.0, 149.0, 9],
+  ["information_technology", "Information Technology", 39.0, -90.0, 9],
+  ["create_market", "Create and Market", -218.5, -243.0, 10],
+  ["lions_corner", "Lion's Corner", -51.0, 12.0, 9]
  ]
 }

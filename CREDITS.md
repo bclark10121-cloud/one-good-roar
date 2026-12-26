@@ -46,6 +46,7 @@ The painted shop signs downtown (`art/downtown/shop_signs.png`) use these too. O
 - The start screen drawn in code.
 - The two pictures of the opening story made with Google's Gemini image model.
 - Icon picture and look sketches made with Google's Gemini image model. The icon was then resized and its ground settled to one color. The one color icon is cut from the same picture.
+- First Friday: the people, the stalls, the poster and the six chalk drawings (`tools/make_chalk.py`), our own shapes. The slow tune of the three musicians and the sounds of the chalk (`tools/make_friday_tune.py`) are our own, played in code. No real artist, shop or sponsor is in it.
 - The tunes somebody practices in the Music Building (`tools/make_practice.py`), the sounds of the baseball field (`tools/make_field_sounds.py`) and the crickets of the night (`tools/make_night_sounds.py`). Our own, made in code.
 
 ## Tools

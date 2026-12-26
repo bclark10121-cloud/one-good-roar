@@ -22,6 +22,18 @@
 	"name_gap": 6.0,
 	"area_gaps": [0.0, 34.0, 60.0, 86.0],
 	"side": 268.0,
+	"big_note": "The big places carry their names from the start: the words on the map, where the name points, x and z, and the place it chooses. R4, 0.11.0.",
+	"big": [
+		["Lion habitat", 82.0, -4.0, "george_h_carroll_lion_habitat"],
+		["The new stadium", -490.0, -221.0, "new_stadium"],
+		["Downtown", 60.0, 357.0, "court_street_downtown"],
+		["Baseball field", -605.0, -280.0, "lane_field"],
+		["Planetarium", -308.9, -213.6, "una_planetarium_and_observatory"],
+		["Parking Deck", -182.4, -211.9, "parking_garage"],
+		["Greek Row", -497.0, 234.0, "greek_row"],
+		["Guillot University Center", -91.4, 27.0, "guillot_university_center"]
+	],
+	"target": {"r": 15.0, "px": 22},
 	"areas": {
 		"plaza": [47.0, 27.0, "harrison_plaza"],
 		"library": [5.4, -108.0, "collier_library"],

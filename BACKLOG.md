@@ -16,7 +16,7 @@
 6. 0.11 Seasons, people and Light the Fountain in spring
 7. 0.12 Landmarks in full detail
 8. 0.13 The stadium, game day and the marching band hunt
-9. 0.14 Downtown and the old stadium
+9. 0.14 Downtown and the old stadium, with big purple paw prints painted on the roads
 10. 0.15 The Renaissance fair in the park
 11. 0.16 Greek Row, recruitment week and a singing contest
 12. 0.17 Late for class and finals week
